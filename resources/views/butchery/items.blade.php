@@ -5,6 +5,32 @@
 <button class="btn btn-primary" data-toggle="modal" data-target="#createItemModal">
     Create Item
 </button>
+<form action="{{ route('refresh_items_from_bc') }}" method="POST" class="d-inline">
+    @csrf
+    <button type="submit" id="refreshNavItemsBtn" class="btn btn-success">
+        <i class="fa fa-refresh" aria-hidden="true"></i>
+        <span class="refresh-label">Refresh J/K Items from NAV API</span>
+    </button>
+</form>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    var form = document.querySelector('form[action="{{ route('refresh_items_from_bc') }}"]');
+    if (!form) {
+        return;
+    }
+
+    form.addEventListener('submit', function () {
+        var button = document.getElementById('refreshNavItemsBtn');
+        if (!button || button.disabled) {
+            return;
+        }
+
+        button.disabled = true;
+        button.innerHTML = '<i class="fa fa-spinner fa-spin" aria-hidden="true"></i> Refreshing J/K items...';
+    });
+});
+</script>
 
 <!-- Create Item Modal -->
 <div class="modal fade" id="createItemModal" tabindex="-1" role="dialog" aria-labelledby="createItemModalLabel" aria-hidden="true">

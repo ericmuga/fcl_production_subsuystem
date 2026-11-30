@@ -371,6 +371,7 @@ Route::prefix('data')->group(function () {
     Route::get('items', [DataController::class, 'listItems'])->name('list_items');
     Route::get('beef-items', [DataController::class, 'beefListItems'])->name('beef_list_items');
     Route::post('items/create', [DataController::class, 'createItem'])->name('create_item');
+    Route::post('items/refresh-bc', [DataController::class, 'refreshItemsFromBc'])->name('refresh_items_from_bc');
     Route::post('beef_items/create', [DataController::class, 'createBeefItem'])->name('create_beef_item');
 });
 /*-------------End Data------------------ */

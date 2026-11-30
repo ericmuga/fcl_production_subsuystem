@@ -24,6 +24,15 @@ return [
         'token' => env('POSTMARK_TOKEN'),
     ],
 
+    'nav' => [
+        'base_url' => env('NAV_API_BASE_URL', 'https://nav.farmerschoice.co.ke:8092'),
+        'api_key' => env('NAV_API_KEY'),
+        'company' => env('NAV_COMPANY', 'FCL'),
+        'timeout' => (int) env('NAV_API_TIMEOUT', 30),
+        'verify_ssl' => env('NAV_API_VERIFY_SSL', true),
+        'ca_bundle' => env('NAV_API_CA_BUNDLE'),
+    ],
+
     'ses' => [
         'key' => env('AWS_ACCESS_KEY_ID'),
         'secret' => env('AWS_SECRET_ACCESS_KEY'),

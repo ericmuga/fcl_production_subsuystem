@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Item;
 use App\Models\Helpers;
+use App\Services\BcItemSyncService;
 use Illuminate\Http\Request;
 use Brian2694\Toastr\Facades\Toastr;
 use Illuminate\Support\Facades\DB;
@@ -92,5 +93,31 @@ class DataController extends Controller
             Toastr::error($e->getMessage(), 'Error!');
             return back()->withInput();
         }
+    }
+
+    public function refreshItemsFromBc(BcItemSyncService $sync)
+    {
+        $result = $sync->refreshMissing();
+
+        if ($result['error']) {
+            Toastr::error(
+                $result['error'] . ' | Successful: ' . (int) ($result['inserted'] + $result['updated'])
+                    . ', Failed: ' . (int) ($result['failed'] ?: $result['available']),
+                'Error!'
+            );
+        } else {
+            $successful = (int) ($result['inserted'] + $result['updated']);
+            $failed = (int) $result['failed'];
+
+            Toastr::success(
+                'NAV API sync complete. Successful: ' . $successful
+                    . ', Inserted: ' . (int) $result['inserted']
+                    . ', Updated: ' . (int) $result['updated']
+                    . ', Failed: ' . $failed,
+                'Success'
+            );
+        }
+
+        return redirect()->back();
     }
 }
