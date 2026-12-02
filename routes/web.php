@@ -193,6 +193,25 @@ Route::get('/sausage/harmonize', [\App\Http\Controllers\StuffingHarmonizeControl
 Route::post('/sausage/harmonize', [\App\Http\Controllers\StuffingHarmonizeController::class, 'apply'])->name('stuffing_harmonize_apply');
 Route::post('/sausage/harmonize/plan', [\App\Http\Controllers\StuffingHarmonizeController::class, 'matchPlan'])->name('stuffing_harmonize_plan');
 
+/*-------------Combined orders: stuffing -> packing as one order (config/combined.php)------------------ */
+Route::prefix('combined')->group(function () {
+    $c = \App\Http\Controllers\CombinedOrderController::class;
+    Route::get('/', [$c, 'index'])->name('combined_orders');
+    Route::get('/stuffing', [$c, 'stuffing'])->name('combined_stuffing');
+    Route::get('/scale-reading', [$c, 'scaleReading'])->name('combined_scale');
+    Route::get('/packing', [$c, 'packing'])->name('combined_packing');
+    Route::post('/shift', [$c, 'setShift'])->name('combined_shift');
+    Route::post('/combine', [$c, 'combine'])->name('combined_combine');
+    Route::get('/demand', [$c, 'demand'])->name('combined_demand');
+    Route::get('/demand/data', [$c, 'demandData'])->name('combined_demand_data');
+    Route::get('/demand/export', [$c, 'demandExport'])->name('combined_demand_export');
+    Route::post('/demand/chopping', [$c, 'planChopping'])->name('combined_plan_chopping');
+    Route::get('/{id}/lines', [$c, 'lines'])->whereNumber('id')->name('combined_lines');
+    Route::post('/{id}/input', [$c, 'saveInput'])->whereNumber('id')->name('combined_input');
+    Route::post('/{id}/output', [$c, 'saveOutput'])->whereNumber('id')->name('combined_output');
+    Route::post('/{id}/convert', [$c, 'convert'])->whereNumber('id')->name('combined_convert');
+});
+
 /*-------------BC MRP daily plan (integration map S5, S12)------------------ */
 Route::get('/planned-orders', [PlannedOrdersController::class, 'index'])->name('planned_orders');
 Route::post('/planned-orders/demand-forecast', [\App\Http\Controllers\DemandForecastController::class, 'convert'])->name('planned_orders_demand_forecast');

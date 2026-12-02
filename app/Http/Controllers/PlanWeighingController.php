@@ -159,6 +159,9 @@ class PlanWeighingController extends Controller
         if (!in_array($batch->wms_status, ['pending', 'in_progress'], true)) {
             return response()->json(['ok' => false, 'message' => "Batch {$batchCode} is {$batch->wms_status}."], 422);
         }
+        if (\App\Services\Combined\CombinedOrders::ownsBatch($batch->batch_code)) {
+            return response()->json(['ok' => false, 'message' => 'This batch is made on a combined order: use the stuffing and packing stations.'], 422);
+        }
         $manual = $request->boolean('manual');
         if ($manual && !config('bc_plan.weigh_manual')) {
             return response()->json(['ok' => false, 'message' => 'Typed weights are switched off: read the scale.'], 422);
@@ -210,6 +213,10 @@ class PlanWeighingController extends Controller
         $back = redirect()->route('planned_orders_weigh', ['plan' => $planNo, 'batch' => $batchCode]);
         if ($plan->status !== 'open') {
             Toastr::error("Order {$planNo} is " . str_replace('_', ' ', $plan->status) . '.', 'Weighing');
+            return $back;
+        }
+        if (\App\Services\Combined\CombinedOrders::ownsBatch($batchCode)) {
+            Toastr::error('This batch is made on a combined order: use the stuffing and packing stations.', 'Weighing');
             return $back;
         }
         $weighings = DB::table('plan_batch_weighings')->where('batch_code', $batchCode)->whereNull('wms_order_no')->get();
@@ -275,13 +282,19 @@ class PlanWeighingController extends Controller
         if (!$scale) {
             return response()->json(['success' => false, 'message' => 'Scale ' . $data['scale'] . ' is not set up for ' . ($section ?: 'this section') . '.'], 422);
         }
-        $ip = trim((string) $scale['ip_address']);
+        return self::fetchWeight((string) $scale['ip_address'], (string) $scale['comport'], $request);
+    }
+
+    /** Ask the scale service for a weight; with no scale IP, the service on the PC that sent the request. */
+    public static function fetchWeight(string $ip, string $comport, Request $request)
+    {
+        $ip = trim($ip);
         if ($ip === '' || strtolower($ip) === 'null') {
             $ip = $request->getClientIp();
             $ip = $ip === '::1' ? '127.0.0.1' : $ip;
         }
         $endpoint = config('app.get_weight_endpoint') ?: ':3000/api/get-scale-reading';
-        $url = 'http://' . $ip . $endpoint . '/' . $scale['comport'];
+        $url = 'http://' . $ip . $endpoint . '/' . $comport;
         try {
             $body = \Illuminate\Support\Facades\Http::timeout(5)->get($url)->body();
         } catch (\Throwable $e) {
@@ -309,7 +322,7 @@ class PlanWeighingController extends Controller
         $title = 'Vessels (tare per section)';
         $vessels = DB::table('section_vessels AS v')->leftJoin('users AS u', 'u.id', '=', 'v.updated_by')
             ->orderBy('v.section')->orderByDesc('v.is_default')->orderBy('v.name')->select('v.*', 'u.username')->get();
-        $sections = array_merge(['All'], array_values(array_unique(array_values(config('bc_plan.sections', [])))));
+        $sections = array_merge(['All'], array_values(array_unique(array_values(config('bc_plan.sections', [])))), ['Stuffing', 'Chopping']);
         $canEdit = self::canEditVessels();
         return view('planned_orders.vessels', compact('title', 'vessels', 'sections', 'canEdit'));
     }

@@ -15,6 +15,18 @@
     <li class="nav-item">
         <a href="{{ route('spices_dashboard') }}" class="nav-link">Dashboard</a>
     </li>
+    @if(config('combined.enabled'))
+    <li class="nav-item dropdown">
+        <a href="#" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" class="nav-link dropdown-toggle">Combined Orders</a>
+        <ul class="dropdown-menu border-0 shadow">
+            <li><a href="{{ route('combined_stuffing') }}" class="dropdown-item">Stuffing Station</a></li>
+            <li><a href="{{ route('combined_packing') }}" class="dropdown-item">Packing Station</a></li>
+            <li class="dropdown-divider"></li>
+            <li><a href="{{ route('combined_orders') }}" class="dropdown-item">Orders, Shifts &amp; Batches</a></li>
+            <li><a href="{{ route('combined_demand') }}" class="dropdown-item">Demand per Section</a></li>
+        </ul>
+    </li>
+    @endif
     <li class="nav-item dropdown">
         <a id="dropdownSubMenu1" href="#" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false"
             class="nav-link dropdown-toggle">Spices</a>

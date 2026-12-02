@@ -44,6 +44,8 @@ return [
         'stuffing_packing_outputs:RecipeData',
         'stuffing_packing_outputs:recipe_data_draft',
         'stuffing_products',
+        'recipe_end_products:RecipeData',
+        'recipe_end_products:recipe_data_draft',
     ],
 
 ];

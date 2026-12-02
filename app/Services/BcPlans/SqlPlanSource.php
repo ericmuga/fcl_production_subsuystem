@@ -27,6 +27,7 @@ class SqlPlanSource implements PlanSource
     private $extApp;
     private $locations;
     private $published;
+    private $orderExt;
     private $cols = [];
 
     private const BATCH_STATUS = [1 => 'sent', 2 => 'in_progress', 3 => 'completed', 4 => 'cancelled'];
@@ -71,10 +72,17 @@ class SqlPlanSource implements PlanSource
         return $this->cols[$rawTable];
     }
 
+    /** The fields our extension adds to Production Order, wherever this BC version keeps them. */
+    private function orderExt(): BcExtension
+    {
+        return $this->orderExt = $this->orderExt ?? BcExtension::of($this->company, 'Production Order', $this->baseApp, $this->extApp,
+            ['Status', 'No_'], fn($table) => $this->columns($table));
+    }
+
     public function publishedMode(): bool
     {
         if ($this->published === null) {
-            $this->published = in_array('WMS Plan Status', $this->columns($this->raw('Production Order', $this->extApp)), true);
+            $this->published = $this->orderExt()->has('WMS Plan Status');
         }
         return $this->published;
     }
@@ -117,8 +125,9 @@ class SqlPlanSource implements PlanSource
             "SELECT [Prod_ Order No_] FROM {$this->t('Prod_ Order Line')} WHERE [Status] IN (2, 3, 4) AND [\$systemModifiedAt] > ?",
             "SELECT [Prod_ Order No_] FROM {$this->t('Prod_ Order Component')} WHERE [Status] IN (2, 3, 4) AND [\$systemModifiedAt] > ?",
         ];
-        if ($this->publishedMode()) {
-            $parts[] = "SELECT [No_] FROM {$this->t('Production Order', $this->extApp)} WHERE [Status] IN (2, 3, 4) AND [\$systemModifiedAt] > ?";
+        // In the companion table a change shows on the order itself, which is read above.
+        if ($this->publishedMode() && $this->orderExt()->hasModifiedAt) {
+            $parts[] = "SELECT [No_] FROM {$this->orderExt()->sql} WHERE [Status] IN (2, 3, 4) AND [\$systemModifiedAt] > ?";
         }
         if ($this->supportsBatches()) {
             $parts[] = "SELECT [Prod_ Order No_] FROM {$this->t('WMS Plan Batch', $this->extApp)} WHERE [\$systemModifiedAt] > ?";
@@ -150,7 +159,7 @@ class SqlPlanSource implements PlanSource
     {
         $db = $this->db();
         $po = $this->t('Production Order');
-        $ext = $this->t('Production Order', $this->extApp);
+        $ext = $this->orderExt()->sql;
         $locFilter = '';
         if ($this->locations) {
             $locFilter = ' AND h.[Location Code] IN (' . implode(',', array_fill(0, count($this->locations), '?')) . ')';
@@ -160,7 +169,7 @@ class SqlPlanSource implements PlanSource
         $bcPlanned = "h.[Status] IN (2, 3) AND h.[Source Type] = 0 AND h.[Description 2] = ''";
 
         if ($this->publishedMode()) {
-            $releasedFrom = in_array('WMS Source Firm Planned No_', $this->columns($this->raw('Production Order', $this->extApp)), true)
+            $releasedFrom = $this->orderExt()->has('WMS Source Firm Planned No_')
                 ? 'e.[WMS Source Firm Planned No_]' : "''";
             // Status 3 = Released, 4 = Finished. WMS Plan Status 0 = not pushed, 1 = Open, 2 = Closed.
             $headers = $db->select("

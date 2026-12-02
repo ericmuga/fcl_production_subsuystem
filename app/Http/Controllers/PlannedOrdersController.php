@@ -78,7 +78,7 @@ class PlannedOrdersController extends Controller
                 ->when($f['order'] !== '', fn($q) => $q->where('p.plan_no', 'like', '%' . $f['order'] . '%'))
                 ->when($f['planned'] !== '', fn($q) => $q->where(fn($w) => $w->where('p.released_from', 'like', '%' . $f['planned'] . '%')
                     ->orWhere(fn($v) => $v->where('p.status', 'firm_planned')->where('p.plan_no', 'like', '%' . $f['planned'] . '%'))))
-                ->tap(fn($q) => \App\Services\BcPlans\PlanProcess::filter($q, $f['section']))
+                ->tap(fn($q) => \App\Services\BcPlans\PlanProcess::filter($q, $f['section'], 'p', true))
                 ->when($f['status'] === 'active', fn($q) => $q->whereIn('p.status', ['firm_planned', 'released', 'open']))
                 ->when(!in_array($f['status'], ['active', 'all'], true), fn($q) => $q->where('p.status', $f['status']))
                 ->when($f['from'] !== '', fn($q) => $q->where('p.plan_date', '>=', $f['from']))
@@ -231,6 +231,10 @@ class PlannedOrdersController extends Controller
         $batch = DB::table('bc_plan_batches')->where('plan_no', $planNo)->where('batch_code', $data['batch_code'])->first();
         if (!$batch || in_array($batch->wms_status, ['completed', 'cancelled'], true)) {
             Toastr::error('This batch is ' . ($batch->wms_status ?? 'unknown') . '.', 'Planned Orders');
+            return back()->withInput();
+        }
+        if (\App\Services\Combined\CombinedOrders::ownsBatch($batch->batch_code)) {
+            Toastr::error('This batch is made on a combined order: use the stuffing and packing stations.', 'Planned Orders');
             return back()->withInput();
         }
         $output = collect($data['lines'])->firstWhere('type', 'output');

@@ -30,7 +30,9 @@ class ExecutionPublisher
             // Review mode: stuffing orders (from a weighing) wait until their batch is harmonized and released.
             ->when(config('production_orders.harmonize') === 'review',
                 fn($q) => $q->where(fn($w) => $w->whereNull('idt_transfer_id')->orWhere('released_to', 'plan')))
-            ->when(!config('bc_plan.push_unplanned'), fn($q) => $q->whereNotNull('plan_order_no'))
+            // A combined order is the only record of its batch: it goes even without a plan (changed product).
+            ->when(!config('bc_plan.push_unplanned'), fn($q) => $q->where(fn($w) => $w->whereNotNull('plan_order_no')
+                ->orWhere('process', \App\Services\Combined\CombinedOrders::PROCESS)))
             ->when($only !== null, fn($q) => $q->whereIn('production_order_no', $only ?: ['']))
             ->select('production_order_no')->distinct()->orderBy('production_order_no')->limit($limit)
             ->pluck('production_order_no');

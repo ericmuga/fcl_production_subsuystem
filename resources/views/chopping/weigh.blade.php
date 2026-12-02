@@ -1,6 +1,8 @@
 @extends('layouts.spices_master')
 
 @section('content')
+<div class="row">
+<div class="{{ $combined ? 'col-xl-7' : 'col-12' }}">
 <div class="container-fluid">
     <div class="div">
         <form id="form-chopping-weigh" class="form-prevent-multiple-submits" action="" method="post">
@@ -130,8 +132,16 @@
                             </div>
                             <div class="col-md-4">
                                 <label for="exampleInputPassword1">Van Tare Weight</label>
-                                <input type="number" class="form-control" id="tareweight" name="tareweight" value="40"
-                                    placeholder="" readonly>
+                                @if($vessels->count())
+                                <select class="form-control mb-1" id="chopping_vessel"
+                                    onchange="$('#tareweight').val(this.value); getNet()">
+                                    @foreach($vessels as $v)
+                                        <option value="{{ (float) $v->tare_kg }}">{{ $v->name }} ({{ (float) $v->tare_kg }} kg)</option>
+                                    @endforeach
+                                </select>
+                                @endif
+                                <input type="number" class="form-control" id="tareweight" name="tareweight"
+                                    value="{{ $vessels->count() ? (float) $vessels->first()->tare_kg : 40 }}" placeholder="" readonly>
                             </div>
                             <div class="col-md-4">
                                 <label for="exampleInputPassword1">Net Weight</label>
@@ -181,6 +191,14 @@
             </div>
         </div>
     </div>
+</div>
+
+</div>
+@if($combined)
+<div class="col-xl-5">
+    @include('combined._demand', ['date' => today()->toDateString(), 'chopping' => true])
+</div>
+@endif
 </div>
 
 <!-- Modal -->
@@ -322,6 +340,11 @@
                 $('#batch_size').val('0.5').trigger('change');
             } else {
                 $('#batch_size').val('1').trigger('change');
+            }
+
+            const planned = window.plannedBatchSize && window.plannedBatchSize(runNumber);
+            if (planned) {
+                $('#batch_size').val(String(planned)).trigger('change');
             }
 
             // Now show the modal (if you're not using data-toggle)
@@ -699,6 +722,7 @@
                 option.textContent = selectedChoppingNo;
                 option.selected = true;
                 selectElement.appendChild(option);
+                window.loadDemand && window.loadDemand();
             })
             .catch(error => {
                 console.error(error);
