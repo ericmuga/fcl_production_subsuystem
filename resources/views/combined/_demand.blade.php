@@ -4,6 +4,11 @@
     <div class="card mb-2">
         <div class="card-body py-2 d-flex flex-wrap align-items-center">
             <input type="date" id="dm_date" class="form-control form-control-sm mr-2" style="width:auto" value="{{ $date }}" aria-label="Day">
+            <select id="dm_basis" class="form-control form-control-sm mr-2" style="width:auto" aria-label="Plans included"
+                title="Due or worked: also the plans of other days worked on this day, at what was left of them in the morning, and all work done on the day">
+                <option value="due">Plans due this day</option>
+                <option value="worked">Plans due or worked this day</option>
+            </select>
             <button type="button" id="dm_plan" class="btn btn-sm btn-primary mr-2"><i class="fas fa-sync"></i> Plan chopping runs</button>
             <a id="dm_excel" class="btn btn-sm btn-outline-success" href="#"><i class="fas fa-file-excel"></i> All levels to Excel</a>
             <small id="dm_message" class="text-muted ml-2" role="status"></small>
@@ -18,6 +23,17 @@
     </div>
 
     @if($chopping)
+    <div class="card mb-2">
+        <div class="card-header py-2"><strong>Stuffing batches waiting for mass</strong>
+            <small class="text-muted">combined orders not yet stuffed, due up to this day; short = waiting + stuffed today - chopped today</small></div>
+        <div class="card-body p-0 table-responsive" style="max-height: 260px">
+            <table class="table table-sm table-hover mb-0">
+                <thead><tr><th>Mass</th><th class="text-right">Batches</th><th class="text-right">Waiting kg</th><th class="text-right">Stuffed today kg</th>
+                    <th class="text-right">Chopped today kg</th><th class="text-right">Short kg</th><th>Batch numbers</th></tr></thead>
+                <tbody id="dm_stuffing"></tbody>
+            </table>
+        </div>
+    </div>
     <div class="card mb-2">
         <div class="card-header py-2"><strong>Planned chopping runs</strong> <small id="dm_runs_summary" class="text-muted"></small></div>
         <div class="card-body p-0 table-responsive" style="max-height: 260px">
@@ -80,12 +96,12 @@ document.addEventListener('DOMContentLoaded', function () {
                 const codes = new Set(items.map(r => r.item));
                 return {key: s, name: s, uom: 'KG', colour: COLOURS[i], plan: items.reduce((t, r) => t + r.qty, 0),
                     done: measured(s) ? Object.entries(data.done[s]).reduce((t, [k, v]) => t + (codes.has(k) ? v : 0), 0) : null};
-            }).filter(r => r.plan > 0 && shown(r.name));
+            }).filter(r => (r.plan > 0 || r.done > 0) && shown(r.name));
         }
         const [section, item] = path;
         const items = data.plan.filter(r => r.section === section);
         if (path.length === 1) {
-            return items.map(r => ({key: [r.item, r.location, r.uom].join('|'), name: r.item + ' ' + (r.description || ''), uom: r.uom, plan: r.qty,
+            return items.map(r => ({key: [r.item, r.location, r.uom].join('|'), name: r.item + ' ' + (r.description || '') + (r.qty ? '' : ' (no plan)'), uom: r.uom, plan: r.qty,
                 done: measured(section) ? (data.done[section][r.item] || 0) : null}));
         }
         const r = items.find(x => [x.item, x.location, x.uom].join('|') === item);
@@ -149,7 +165,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 {title: '%', data: null, className: 'text-right', render: (d, type, r) => r.done === null || !r.plan ? (type === 'display' ? '' : -1)
                     : (type === 'display' ? Math.round(100 * r.done / r.plan) + '%' : r.done / r.plan)});
         }
-        const heading = (side === 'plan' ? 'Plan' : 'Fulfilment') + ' ' + data.date + ' ' + label().join(' - ');
+        const heading = (side === 'plan' ? 'Plan' : 'Fulfilment') + ' ' + data.date + (data.basis === 'worked' ? ' (due or worked)' : '') + ' ' + label().join(' - ');
         tables[side] = $(id).DataTable({
             data: all, columns: columns, pageLength: 8, lengthChange: false, autoWidth: false,
             order: path.length === 0 ? [] : [[2, 'desc']], dom: 'Bfrtip',
@@ -172,7 +188,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const on = s ? chosen.includes(s) : !chosen.length;
             $(this).toggleClass('btn-primary', on).toggleClass('btn-outline-secondary', !on).attr('aria-pressed', on);
         });
-        $('#dm_excel').attr('href', @json(route('combined_demand_export')) + '?date=' + $('#dm_date').val()
+        $('#dm_excel').attr('href', @json(route('combined_demand_export')) + '?date=' + $('#dm_date').val() + '&basis=' + $('#dm_basis').val()
             + (chosen.length ? '&sections=' + encodeURIComponent(chosen.join(',')) : ''));
     };
 
@@ -248,6 +264,24 @@ document.addEventListener('DOMContentLoaded', function () {
         $('#dm_runs_summary').text(data.runs.filter(r => r.status === 'pending').length + ' left of ' + data.runs.length);
     };
 
+    // Stuffing batches as demand on chopping (read only).
+    const stuffing = () => {
+        if (!chopping) {
+            return;
+        }
+        const $b = $('#dm_stuffing').empty();
+        (data.stuffing || []).forEach(s => {
+            $b.append($('<tr>').toggleClass('table-warning', s.short_kg > 0.5).append(
+                $('<td>').text(s.mass + ' ' + (s.description || '')), $('<td class="text-right">').text(s.waiting),
+                $('<td class="text-right">').text(fmt(s.waiting_kg)), $('<td class="text-right">').text(fmt(s.stuffed_kg)),
+                $('<td class="text-right">').text(fmt(s.chopped_kg)), $('<td class="text-right font-weight-bold">').text(fmt(s.short_kg)),
+                $('<td class="small">').text(s.batches.join(', '))));
+        });
+        if (!(data.stuffing || []).length) {
+            $b.append('<tr><td colspan="7" class="text-muted">No stuffing batches waiting for this day.</td></tr>');
+        }
+    };
+
     // Batch size of a planned run that is open now, for the Complete Chopping Run window.
     window.plannedBatchSize = id => {
         const r = data && data.runs.find(x => x.chopping_id === id && x.status === 'started' && Number(x.planned_kg) > 0);
@@ -257,7 +291,7 @@ document.addEventListener('DOMContentLoaded', function () {
     window.loadDemand = () => {
         const date = $('#dm_date').val();
         choose();
-        return axios.get(@json(route('combined_demand_data')), {params: {date: date}}).then(res => {
+        return axios.get(@json(route('combined_demand_data')), {params: {date: date, basis: $('#dm_basis').val()}}).then(res => {
             data = res.data;
             $('#dm_warning_count').text(data.warnings.length);
             $('#dm_warnings').empty().append(data.warnings.map(w => $('<li>').text(w)));
@@ -265,13 +299,24 @@ document.addEventListener('DOMContentLoaded', function () {
                 path = root();
             }
             if (!data.plan.length) {
-                say('No BC plans of packed items for this day.');
+                say(data.basis === 'worked' ? 'No BC plans of packed items due or worked on this day.' : 'No BC plans of packed items for this day.');
             }
             render();
             runs();
+            stuffing();
         }).catch(() => say('The demand could not be loaded. Try again.', true));
     };
 
+    // Plans included, remembered on this PC (?basis=worked in the address wins).
+    const BASIS = chopping ? 'demand_basis_chopping' : 'demand_basis';
+    try {
+        const b = new URLSearchParams(location.search).get('basis') || localStorage.getItem(BASIS);
+        $('#dm_basis').val(b === 'worked' ? 'worked' : 'due');
+    } catch (e) { /* no storage: due this day */ }
+    $('#dm_basis').on('change', function () {
+        try { localStorage.setItem(BASIS, this.value); } catch (e) { /* not remembered */ }
+        path = root(); say(''); window.loadDemand();
+    });
     $('#dm_date').on('change', () => { path = root(); say(''); window.loadDemand(); });
     $('#dm_plan').on('click', function () {
         const $btn = $(this).prop('disabled', true);

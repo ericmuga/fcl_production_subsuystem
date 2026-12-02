@@ -100,4 +100,66 @@ class PlanReportsTest extends TestCase
         $csv->assertOk()->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
         $this->assertStringContainsString('Remaining need', $csv->getContent());
     }
+
+    /** A stuffing weighing: step 1 stuffs the mass, step 2 packs it; the packed output is the recipe's expectation. */
+    private function weighing(int $transfer, string $mass, float $kg, string $batch, string $packed, float $recipeOut): void
+    {
+        $row = fn($order, $step, $line, $type, $item, $qty, $process, $loc) => [
+            'production_order_no' => $order, 'line_no' => $line, 'line_type' => $type, 'item_no' => $item, 'quantity' => $qty,
+            'uom' => 'KG', 'location_code' => $loc, 'process' => $process, 'step' => $step, 'idt_transfer_id' => $transfer,
+            'weighed_item' => $mass, 'net_weight' => $kg, 'batch_no' => $batch, 'packed_item' => $packed,
+            'transaction_date' => self::D1, 'published' => 0, 'created_at' => now(), 'updated_at' => now(),
+        ];
+        foreach ([
+            $row("YS_{$transfer}", 1, 1000, 'output', 'GZT0', $kg, 'Stuffing', '2055'),
+            $row("YS_{$transfer}", 1, 2000, 'consumption', $mass, $kg, 'Stuffing', '2055'),
+            $row("YP_{$transfer}", 2, 1000, 'output', $packed, $recipeOut, 'Packing', '3535'),
+            $row("YP_{$transfer}", 2, 2000, 'consumption', 'GZT0', $kg, 'Packing', '3535'),
+        ] as $r) {
+            DB::table('generated_production_orders')->insert($r);   // one by one: SQL Server types a multi-row insert from its first row
+        }
+    }
+
+    public function test_yield_per_section_adds_up_the_weighed_batches()
+    {
+        $at = self::D1 . ' 10:00:00';
+        foreach ([['GZT1', 100.0], ['GZT1', 100.0], ['GZT9', 50.0]] as $i => [$mass, $kg]) {   // chopping output line = sum of its inputs
+            DB::table('chopping_lines')->insert(['chopping_id' => "ZZT-{$i}", 'item_code' => $mass, 'weight' => $kg, 'output' => 1, 'created_at' => $at, 'updated_at' => $at]);
+        }
+        $this->weighing(990101, 'GZT1', 120.0, '99Q1', 'JZT1', 115.2);
+        $this->weighing(990102, 'GZT1', 76.0, '99Q1', 'JZT1', 72.96);
+        $this->weighing(990103, 'GZT2', 50.0, '99Q2', 'JZT1', 48.0);       // nothing dispatched yet
+        $user = User::firstOrCreate(['username' => 'zz_test_reports'], ['email' => 'zz_test_reports@example.invalid', 'role' => 'user']);
+        DB::table('idt_transfers')->insert(['product_code' => 'JZT1', 'location_code' => '3535', 'total_weight' => 186.2, 'batch_no' => '99Q1',
+            'with_variance' => '0', 'transfer_type' => 0, 'transfer_from' => '2055', 'user_id' => $user->id, 'created_at' => self::D2 . ' 08:00:00', 'updated_at' => now()]);
+
+        $reports = new PlanReports();
+        $rows = collect($reports->yields(self::D1, self::D2))->filter(fn($r) => in_array($r['item_no'], ['GZT1', 'GZT9', 'JZT1'], true))
+            ->keyBy(fn($r) => $r['section_key'] . ' ' . $r['item_no']);
+
+        $this->assertGreaterThanOrEqual(50.0, $reports->choppedElsewhere['kg']);
+        $chop = $rows['chopping GZT1'];
+        $this->assertSame([2, 200.0, 196.0, 98.0], [$chop['batches'], $chop['measured_in_kg'], $chop['output_kg'], $chop['yield']]);
+        $this->assertArrayNotHasKey('chopping GZT9', $rows->all());         // chopped for another section: not this hand-over
+
+        $stuff = $rows['stuffing JZT1'];
+        $this->assertSame('3535', $stuff['location_code']);
+        $this->assertSame([2, 1], [$stuff['batches'], $stuff['waiting']]);
+        $this->assertEquals([196.0, 186.2, 9.8, 50.0], [$stuff['measured_in_kg'], $stuff['output_kg'], round($stuff['loss_kg'], 1), $stuff['waiting_kg']]);
+        $this->assertSame([95.0, 96.0, -1.0, 95.0, 95.0], [$stuff['yield'], $stuff['recipe_yield'], $stuff['variance'], $stuff['low_yield'], $stuff['high_yield']]);
+
+        $only = (new PlanReports())->yields(self::D1, self::D2, null, 'JZT1', 'stuffing', true);
+        $this->assertSame([self::D1], array_column($only, 'date'));
+        $sections = PlanReports::yieldBySection(array_values($rows->all()));
+        $this->assertSame(['Chopping → stuffing', 'Stuffing → dispatch'], array_column($sections, 'section'));
+        $this->assertSame(98.0, $sections[0]['yield']);
+
+        $this->actingAs($user)->get('/planned-orders/reports?view=yield&item=JZT1&from=' . self::D1 . '&to=' . self::D2)
+            ->assertOk()->assertSee('Yield per section')->assertSee('Stuffing → dispatch')->assertSee('95.0%')->assertSee('-1.0');
+        $csv = $this->actingAs($user)->get('/planned-orders/reports?view=yield&section=chopping&item=GZT1&from=' . self::D1 . '&to=' . self::D2 . '&export=csv');
+        $csv->assertOk()->assertHeader('Content-Disposition', 'attachment; filename="yield_' . self::D1 . '_' . self::D2 . '.csv"');
+        $this->assertStringContainsString('Recipe yield %', $csv->getContent());
+        $this->assertStringContainsString('GZT1', $csv->getContent());
+        $this->assertStringNotContainsString('JZT1', $csv->getContent());
+    }
 }

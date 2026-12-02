@@ -105,4 +105,18 @@ return [
 
     'planned_route' => env('PRODUCTION_ORDERS_PLANNED_ROUTE', 'production_data'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Send stuffing to BC by batch ID
+    |--------------------------------------------------------------------------
+    |
+    | true  - stuffing orders are held (not written to ProductionData, not pushed by bc:push-executions) until
+    |         they are sent on Send stuffing to BC: all weighings of a batch ID added up, one order per step,
+    |         under a send ID.
+    | false - as before. Send stuffing to BC still works on what has not been sent another way.
+    |
+    */
+
+    'aggregate' => (bool) env('PRODUCTION_ORDERS_AGGREGATE', false),
+
 ];

@@ -71,6 +71,9 @@
             <li><a href="{{ route('recipe_draft_index') }}" class="dropdown-item"> Recipe Data (Draft)
                 </a>
             </li>
+            <li><a href="{{ route('stuffing_send') }}" class="dropdown-item"> Send stuffing to BC (by batch ID)
+                </a>
+            </li>
             <li><a href="{{ route('bc_recipes') }}" class="dropdown-item"> Recipes in BC (read-only)
                 </a>
             </li>

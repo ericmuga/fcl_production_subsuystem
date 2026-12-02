@@ -191,6 +191,10 @@ Route::post('/sausage/stuffing-weights/history/export', [SausageController::clas
 // Harmonize stuffing orders with the dispatch weight (config production_orders.harmonize)
 Route::get('/sausage/harmonize', [\App\Http\Controllers\StuffingHarmonizeController::class, 'index'])->name('stuffing_harmonize');
 Route::post('/sausage/harmonize', [\App\Http\Controllers\StuffingHarmonizeController::class, 'apply'])->name('stuffing_harmonize_apply');
+// Send stuffing to BC: weighings added up per batch ID, sent under a send ID (BatchSender)
+Route::get('/sausage/send-to-bc', [\App\Http\Controllers\StuffingSendController::class, 'index'])->name('stuffing_send');
+Route::post('/sausage/send-to-bc', [\App\Http\Controllers\StuffingSendController::class, 'send'])->name('stuffing_send_post');
+Route::post('/sausage/send-to-bc/refresh', [\App\Http\Controllers\StuffingSendController::class, 'refresh'])->name('stuffing_send_refresh');
 Route::post('/sausage/harmonize/plan', [\App\Http\Controllers\StuffingHarmonizeController::class, 'matchPlan'])->name('stuffing_harmonize_plan');
 
 /*-------------Combined orders: stuffing -> packing as one order (config/combined.php)------------------ */

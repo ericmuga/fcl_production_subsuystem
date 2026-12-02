@@ -1398,6 +1398,8 @@ class SausageController extends Controller
                 'packed_item' => $packedItem,
                 'batch_no' => $batchNo,
                 'net_weight' => $netWeight,
+            ] + (\App\Services\Stuffing\BatchSender::installed() && $batchNo && $packedItem
+                ? ['batch_uid' => \App\Services\Stuffing\BatchSender::batchId((string) $batchNo, (string) $packedItem, $now->toDateString())] : []) + [
                 'user_id' => $userId,
                 'transaction_date' => $now->toDateString(),
                 'created_at' => $now,
@@ -1442,9 +1444,11 @@ class SausageController extends Controller
         // In review mode the orders wait for the batch's dispatch weight: they are written to
         // ProductionData when the batch is harmonized (Harmonize stuffing batches, or stuffing:harmonize).
         $writer = app(ProductionDataWriter::class);
-        $pushed = $writer->holdsForHarmonization()
-            ? ($writer->enabled() ? ', held for harmonization' : '')
-            : $writer->write($rows, $username);
+        $pushed = \App\Services\Stuffing\BatchSender::holds()
+            ? ($writer->enabled() ? ', held for Send stuffing to BC' : '')
+            : ($writer->holdsForHarmonization()
+                ? ($writer->enabled() ? ', held for harmonization' : '')
+                : $writer->write($rows, $username));
 
         $orders = count($route);
 

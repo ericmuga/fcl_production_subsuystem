@@ -104,16 +104,17 @@ class CombinedOrdersTest extends TestCase
         ];
     }
 
-    private function planOrder(string $no, string $item, int $batches, float $kg = 80): void
+    private function planOrder(string $no, string $item, int $batches, float $kg = 80, ?string $date = null): void
     {
         $now = now();
+        $date = $date ?? today()->toDateString();
         DB::table('bc_plan_orders')->insert(['plan_no' => $no, 'item_no' => $item, 'description' => "Test {$item}", 'location_code' => '3535',
-            'plan_date' => today()->toDateString(), 'uom' => 'KG', 'batch_uom' => 'BATCH', 'batch_size_base' => $kg, 'planned_qty' => $kg * $batches,
+            'plan_date' => $date, 'uom' => 'KG', 'batch_uom' => 'BATCH', 'batch_size_base' => $kg, 'planned_qty' => $kg * $batches,
             'executed_qty' => 0, 'remaining_qty' => $kg * $batches, 'status' => 'open', 'section' => 'Sausage', 'sections' => 'Sausage',
             'created_at' => $now, 'updated_at' => $now]);
         for ($i = 1; $i <= $batches; $i++) {
             DB::table('bc_plan_batches')->insert(['batch_code' => "{$no}-{$i}", 'plan_no' => $no, 'plan_line_no' => 10000, 'batch_no' => $i,
-                'item_no' => $item, 'location_code' => '3535', 'due_date' => today()->toDateString(), 'batch_uom' => 'BATCH', 'quantity' => 1,
+                'item_no' => $item, 'location_code' => '3535', 'due_date' => $date, 'batch_uom' => 'BATCH', 'quantity' => 1,
                 'base_uom' => 'KG', 'quantity_base' => $kg, 'bc_status' => 'sent', 'wms_status' => 'pending', 'source' => 'bc',
                 'created_at' => $now, 'updated_at' => $now]);
         }
@@ -637,8 +638,49 @@ class CombinedOrdersTest extends TestCase
     {
         $this->planOrder('ZZPLAN1', 'JZA', 1);
         $this->actingAs($this->user)->get(route('combined_demand'))->assertOk()->assertSee('dm_plan_chart');
-        $this->get(route('chopping_weigh'))->assertOk()->assertSee('Planned chopping runs')->assertSee('Start Chopping');
-        $this->get(route('combined_demand_data'))->assertOk()->assertJsonStructure(['date', 'sections', 'plan', 'done', 'warnings', 'runs']);
+        $this->get(route('chopping_weigh'))->assertOk()->assertSee('Planned chopping runs')->assertSee('Start Chopping')
+            ->assertSee('Stuffing batches waiting for mass');
+        $this->get(route('combined_demand_data'))->assertOk()->assertJsonStructure(['date', 'basis', 'sections', 'plan', 'done', 'warnings', 'runs', 'stuffing']);
+        $this->get(route('combined_demand_data', ['basis' => 'worked']))->assertOk()->assertJsonPath('basis', 'worked');
         $this->get(route('combined_demand_export'))->assertOk()->assertHeader('content-disposition');
+        $this->get(route('combined_demand_export', ['basis' => 'worked']))->assertOk()->assertHeader('content-disposition');
+    }
+
+    public function test_a_plan_of_another_day_worked_today_shows_in_the_worked_view_at_what_was_left()
+    {
+        $today = today()->toDateString();
+        $yesterday = today()->subDay()->toDateString();
+        $this->planOrder('ZZPLAN1', 'JZA', 2, 80, $yesterday);   // 160 kg due yesterday
+        $output = fn($qty, $at) => DB::table('generated_production_orders')->insert(['production_order_no' => 'ZZGPO', 'line_no' => 10000,
+            'item_no' => 'JZA', 'quantity' => $qty, 'step' => 1, 'line_type' => 'output', 'plan_order_no' => 'ZZPLAN1', 'created_at' => $at, 'updated_at' => $at]);
+        $output(60, today()->subDay()->setTime(15, 0));          // 60 made yesterday: 100 left this morning
+        $output(50, today()->setTime(9, 0));                     // worked today
+        DB::table('idt_transfers')->insert(['product_code' => 'JZB', 'batch_no' => 'ZZB1', 'total_weight' => 25, 'location_code' => '3535',
+            'user_id' => $this->user->id, 'created_at' => now()]);   // packed today without any plan
+
+        $packing = fn($rows) => collect($rows)->where('section', 'Packing')->keyBy('item');
+        $this->assertCount(0, $packing($this->demand()->plan($today)));
+
+        $demand = $this->demand();
+        $plan = $demand->plan($today, true);
+        $this->assertEquals(100, $packing($plan)['JZA']['qty']);
+        $this->assertEquals(["JZA (due {$yesterday})" => 100], $packing($plan)['JZA']['for']);
+        $rows = $packing(Demand::withUnplanned($plan, $demand->fulfilment($today, $plan, true)));
+        $this->assertEquals(0, $rows['JZB']['qty']);              // shown as done without a plan
+        $this->assertContains('ZZPLAN1', Demand::workedPlans($today));
+    }
+
+    public function test_stuffing_batches_show_as_demand_on_chopping()
+    {
+        $this->planOrder('ZZPLAN1', 'JZA', 2);
+        $this->orders->plan();
+        $first = $this->list()[0];
+        $this->input($first->id, 80);
+        $s = collect(Demand::stuffingBatches(today()->toDateString()))->keyBy('mass');
+        $this->assertSame(1, $s['GZM']['waiting']);
+        $this->assertEquals(80, $s['GZM']['stuffed_kg']);
+        $this->assertEquals(0, $s['GZM']['chopped_kg']);
+        $this->assertEquals($s['GZM']['waiting_kg'] + 80, $s['GZM']['short_kg']);
+        $this->assertSame([$this->list()[1]->batch_no], $s['GZM']['batches']);
     }
 }

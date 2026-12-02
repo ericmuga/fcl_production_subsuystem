@@ -283,14 +283,28 @@ class CombinedOrderController extends Controller
         return view('combined.demand', ['title' => 'Demand per Section', 'date' => $this->day($request)]);
     }
 
+    /** Plans due on the day (default), or also the plans of other days worked on it. */
+    private function worked(Request $request): bool
+    {
+        return $request->input('basis') === 'worked';
+    }
+
+    /** Plan rows and fulfilment for a day; the worked view also lists what was done without a plan. */
+    private function demandFor(string $date, bool $worked): array
+    {
+        $demand = new Demand();
+        $plan = $demand->plan($date, $worked);
+        $done = $demand->fulfilment($date, $plan, $worked);
+        return [$worked ? Demand::withUnplanned($plan, $done) : $plan, $done, $demand];
+    }
+
     public function demandData(Request $request)
     {
         $date = $this->day($request);
-        $demand = new Demand();
-        $plan = $demand->plan($date);
+        [$plan, $done, $demand] = $this->demandFor($date, $this->worked($request));
         return response()->json([
-            'date' => $date, 'sections' => config('combined.sections'), 'plan' => $plan,
-            'done' => $demand->fulfilment($date, $plan), 'warnings' => array_values($demand->warnings),
+            'date' => $date, 'basis' => $this->worked($request) ? 'worked' : 'due', 'sections' => config('combined.sections'), 'plan' => $plan,
+            'done' => $done, 'warnings' => array_values($demand->warnings), 'stuffing' => Demand::stuffingBatches($date),
             'runs' => DB::table('chopping_plan_runs')->where('plan_date', $date)->orderBy('mass_item')->orderBy('run_seq')->get()
                 ->map(fn($r) => (array) $r + ['batch_size' => ChoppingPlan::batchSize((float) $r->planned_kg, (float) $r->full_run_kg)]),
         ]);
@@ -299,14 +313,12 @@ class CombinedOrderController extends Controller
     public function demandExport(Request $request)
     {
         $date = $this->day($request);
-        $demand = new Demand();
-        $plan = $demand->plan($date);
-        $done = $demand->fulfilment($date, $plan);
+        [$plan, $done] = $this->demandFor($date, $this->worked($request));
         $only = array_intersect(config('combined.sections'), explode(',', (string) $request->input('sections')));
         if ($only) {
             $plan = array_values(array_filter($plan, fn($r) => in_array($r['section'], $only, true)));
         }
-        return Excel::download(new DemandExport($plan, $done), "demand-{$date}.xlsx");
+        return Excel::download(new DemandExport($plan, $done), "demand-{$date}" . ($this->worked($request) ? '-worked' : '') . '.xlsx');
     }
 
     public function planChopping(Request $request)
