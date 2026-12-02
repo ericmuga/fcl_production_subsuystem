@@ -59,5 +59,11 @@ class RouteServiceProvider extends ServiceProvider
         RateLimiter::for('api', function (Request $request) {
             return Limit::perMinute(60)->by(optional($request->user())->id ?: $request->ip());
         });
+
+        // BC posts released orders one request per order when a planner releases or pushes many at once
+        // (a day's plan is well over 60), so this route gets its own budget instead of the 60/min 'api' one.
+        RateLimiter::for('bc-released-orders', function (Request $request) {
+            return Limit::perMinute((int) config('bc_plan.released_orders_per_minute', 1000))->by($request->ip());
+        });
     }
 }

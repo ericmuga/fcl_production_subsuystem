@@ -27,6 +27,10 @@ return [
     // Run bc:sync-plans (every 15 min) and bc:push-executions (every 5 min) from the Laravel scheduler.
     'schedule' => (bool) env('BC_PLAN_SCHEDULE', false),
 
+    // Rate limit for BC -> WMS POST /api/v1/bc/released-orders (requests per minute per BC server IP). BC sends one
+    // request per order, so this must exceed the most orders a planner releases or pushes in one go.
+    'released_orders_per_minute' => (int) env('BC_RELEASED_ORDERS_PER_MINUTE', 1000),
+
     // How many days around today a sync covers when no dates are given.
     'days_back' => (int) env('BC_PLAN_DAYS_BACK', 1),
     'days_ahead' => (int) env('BC_PLAN_DAYS_AHEAD', 7),
