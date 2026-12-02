@@ -38,6 +38,12 @@ return [
     | the next weighing instead of after the 10 hour TTL.
     */
 
+    /*
+    | Who may refresh and download Recipes in BC (users.role). Everyone signed in can view it.
+    */
+
+    'bc_admin_roles' => array_values(array_filter(explode(',', (string) env('BC_RECIPES_ADMIN_ROLES', 'admin')))),
+
     'cache_keys' => [
         'recipe_data_cache',
         'stuffing_packing_outputs',

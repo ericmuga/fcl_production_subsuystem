@@ -136,6 +136,10 @@
                         <a tabindex="-1" href="{{ route('get_recipe_data') }}"
                             class="dropdown-item"> Recipe Data</a>
                     </li>
+                    <li>
+                        <a tabindex="-1" href="{{ route('bc_recipes') }}"
+                            class="dropdown-item"> Recipes in BC (read-only)</a>
+                    </li>
                     <li class="dropdown-divider"></li>
                     <li>
                         <a tabindex="-1" href="{{ route('get_production_data') }}"

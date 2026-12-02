@@ -294,6 +294,13 @@ Route::post('/recipe/upload', [ChoppingController::class, 'upload'])->name('reci
 | Draft recipe table - the editable copy of RecipeData used while the stuffing
 | production order generation is being proved out. Nothing here touches live.
 */
+/*-------------Recipes in BC: read-only copy of the production BOMs BC uses (BcRecipeCopy)------------------ */
+Route::prefix('bc-recipes')->group(function () {
+    Route::get('/', [App\Http\Controllers\BcRecipeController::class, 'index'])->name('bc_recipes');
+    Route::post('/refresh', [App\Http\Controllers\BcRecipeController::class, 'refresh'])->name('bc_recipes_refresh');
+    Route::get('/export', [App\Http\Controllers\BcRecipeController::class, 'export'])->name('bc_recipes_export');
+});
+
 Route::prefix('recipe-draft')->group(function () {
     Route::get('/', [RecipeDraftController::class, 'index'])->name('recipe_draft_index');
     Route::get('/create', [RecipeDraftController::class, 'create'])->name('recipe_draft_create');
