@@ -37,7 +37,9 @@ Route::middleware(['token_check', 'throttle:60,1'])->group(function () {
 });
 
 // BC -> WMS: released production orders, posted by BC after release / push (Integration Setup WMS-RELEASED-ORDERS)
-Route::middleware(['token_check', 'throttle:120,1'])->post('/v1/bc/released-orders', [\App\Http\Controllers\BcReleasedOrdersApiController::class, 'store'])
+// Not under the 60/min 'api' group limit: BC sends one request per order, so a bulk release of 79 orders got 429 after 60.
+Route::middleware(['token_check', 'throttle:bc-released-orders'])->post('/v1/bc/released-orders', [\App\Http\Controllers\BcReleasedOrdersApiController::class, 'store'])
+    ->withoutMiddleware('throttle:api')
     ->name('api.bc.released_orders');
 
 //without token APIS

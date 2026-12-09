@@ -103,8 +103,12 @@ class PlanProcess
         return $out;
     }
 
-    /** Apply a section filter value ("Sausage" or "Sausage:Stuffing"; "all"/"" = no filter) to a plan query. */
-    public static function filter($query, ?string $value, string $alias = 'p')
+    /**
+     * Apply a section filter value ("Sausage" or "Sausage:Stuffing"; "all"/"" = no filter) to a plan query.
+     * $combined: a packed item made on combined orders also counts as Stuffing. For lists people only read: End of Day
+     * and Purge act on what the filter finds, so there a packing order must not turn up under Stuffing.
+     */
+    public static function filter($query, ?string $value, string $alias = 'p', bool $combined = false)
     {
         if ($value === null || $value === '' || $value === 'all') {
             return $query;
@@ -112,7 +116,12 @@ class PlanProcess
         [$section, $process] = array_pad(explode(self::SEP, $value, 2), 2, null);
         $query->where($alias . '.sections', 'like', '%' . $section . '%');
         if ($process !== null && $process !== '') {
-            $query->where($alias . '.process', $process);
+            if ($combined && $process === 'Stuffing' && config('combined.enabled')) {
+                $query->where(fn($q) => $q->where($alias . '.process', $process)
+                    ->orWhereIn($alias . '.item_no', fn($r) => $r->from('combined_recipes')->select('packed_item')->where('status', 'ok')));
+            } else {
+                $query->where($alias . '.process', $process);
+            }
         }
         return $query;
     }

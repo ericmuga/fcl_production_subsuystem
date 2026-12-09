@@ -87,8 +87,10 @@ class BcStaging
     public function planState(string $planNo): ?string
     {
         $po = $this->q($this->table('Production Order', false));
-        $ext = $this->q($this->table('Production Order'));
-        if (!in_array('WMS Plan Status', $this->columns($this->table('Production Order')), true)) {
+        $extension = BcExtension::of($this->company, 'Production Order', $this->baseApp, $this->extApp,
+            ['Status', 'No_'], fn($table) => $this->columns($table));
+        $ext = $extension->sql;
+        if (!$extension->has('WMS Plan Status')) {
             // Plan fields not deployed: a Released order counts as open (pilot mode, as SqlPlanSource)
             $row = $this->db()->selectOne("SELECT MAX([Status]) AS s FROM {$po} WHERE [No_] = ? AND [Status] IN (3, 4)", [$planNo]);
             return $row && $row->s !== null ? ((int) $row->s === 3 ? 'open' : 'closed') : null;

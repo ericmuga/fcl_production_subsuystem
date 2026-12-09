@@ -5,7 +5,11 @@
     $qty = fn($v) => $v === null ? '–' : number_format((float) $v, 1);
     $pct = fn($v) => $v === null ? '–' : number_format((float) $v, 1) . '%';
     $rateClass = fn($v) => $v === null ? '' : ($v >= 95 ? 'text-success' : ($v >= 80 ? 'text-warning' : 'text-danger'));
-    $text = ['date', 'item_no', 'description', 'location_code', 'uom'];
+    $text = ['date', 'section', 'item_no', 'description', 'location_code', 'uom'];
+    $pctCols = ['rate_wms', 'rate_bc', 'yield', 'recipe_yield', 'low_yield', 'high_yield'];
+    $countCols = ['orders', 'closed', 'ws_lines', 'batches', 'waiting'];
+    $pts = fn($v) => $v === null ? '–' : ($v > 0 ? '+' : '') . number_format((float) $v, 1);
+    $varClass = fn($v) => $v === null ? '' : ($v <= -2 ? 'text-danger' : ($v < 0 ? 'text-warning' : 'text-success'));
     $query = array_filter(['view' => $view, 'from' => $from, 'to' => $to, 'location' => $location, 'item' => $item,
         'section' => $section, 'by_day' => $byDay ? 1 : null, 'shortages' => $shortagesOnly ? 1 : null]);
 @endphp
@@ -19,17 +23,18 @@
     <ul class="nav nav-tabs mb-3">
         <li class="nav-item"><a class="nav-link @if($view === 'requirements') active @endif" href="{{ route('planned_orders_reports', ['view' => 'requirements']) }}">Material requirements</a></li>
         <li class="nav-item"><a class="nav-link @if($view === 'execution') active @endif" href="{{ route('planned_orders_reports', ['view' => 'execution']) }}">Execution rate</a></li>
+        <li class="nav-item"><a class="nav-link @if($view === 'yield') active @endif" href="{{ route('planned_orders_reports', ['view' => 'yield']) }}">Yield per section</a></li>
     </ul>
 
     <form method="GET" action="{{ route('planned_orders_reports') }}" class="form-inline mb-3">
         <input type="hidden" name="view" value="{{ $view }}">
-        <label class="small mr-1" for="rFrom">Due from</label>
+        <label class="small mr-1" for="rFrom">{{ $view === 'yield' ? 'From' : 'Due from' }}</label>
         <input id="rFrom" type="date" name="from" value="{{ $from }}" class="form-control form-control-sm mr-2">
         <label class="small mr-1" for="rTo">to</label>
         <input id="rTo" type="date" name="to" value="{{ $to }}" class="form-control form-control-sm mr-3">
         <select name="section" class="form-control form-control-sm mr-2" aria-label="Section">
             <option value="all">All sections</option>
-            @foreach($sections as $s)<option value="{{ $s }}" @if($section === $s) selected @endif>{{ $s }}</option>@endforeach
+            @foreach($sections as $sk => $s)<option value="{{ $sk }}" @if($section === $sk) selected @endif>{{ $s }}</option>@endforeach
         </select>
         <select name="location" class="form-control form-control-sm mr-2" aria-label="Location">
             <option value="">All locations</option>
@@ -38,7 +43,7 @@
         <input type="text" name="item" value="{{ $item }}" placeholder="Item, e.g. G2*" class="form-control form-control-sm mr-3" aria-label="Item filter" style="width:130px">
         <div class="form-check mr-3">
             <input class="form-check-input" type="checkbox" name="by_day" value="1" id="rByDay" @if($byDay) checked @endif>
-            <label class="form-check-label small" for="rByDay">Per due date</label>
+            <label class="form-check-label small" for="rByDay">{{ $view === 'yield' ? 'Per day' : 'Per due date' }}</label>
         </div>
         @if($view === 'requirements')
             <div class="form-check mr-3">
@@ -51,7 +56,29 @@
 
     @if($bcError)<div class="alert alert-warning small">{{ $bcError }}</div>@endif
 
-    @if($view === 'execution')
+    @if($view === 'yield')
+        <div class="row mb-2">
+            @forelse($bySection as $s)
+                <div class="col-md-4 col-12 mb-2"><div class="border rounded p-2">
+                    <div class="small text-muted">{{ $s['section'] }}</div>
+                    <div class="h4 mb-0">{{ $pct($s['yield']) }}
+                        @if($s['recipe_yield'] !== null)<small class="h6 {{ $varClass($s['variance']) }}">{{ $pts($s['variance']) }} pts against recipe {{ $pct($s['recipe_yield']) }}</small>@endif</div>
+                    <div class="small text-muted">{{ $qty($s['output_kg']) }} kg out of {{ $qty($s['measured_in_kg']) }} kg in · loss {{ $qty($s['loss_kg']) }} kg · {{ (int) $s['batches'] }} batches
+                        @if($s['waiting'] > 0)· {{ (int) $s['waiting'] }} {{ $s['section_key'] === 'chopping' ? 'not stuffed in the period' : 'without output yet' }} ({{ $qty($s['waiting_kg']) }} kg)@endif</div>
+                    @if($s['section_key'] === 'chopping' && $choppedElsewhere['masses'])
+                        <div class="small text-muted">Not included: {{ $choppedElsewhere['masses'] }} masses chopped for other sections ({{ $choppedElsewhere['runs'] }} runs, {{ $qty($choppedElsewhere['kg']) }} kg).</div>
+                    @endif
+                </div></div>
+            @empty
+                <div class="col-12 text-muted small">Nothing weighed in this period.</div>
+            @endforelse
+        </div>
+        <p class="small text-muted">Weighed output against weighed input, added up over every batch in the period: the per-batch yield of the harmonize and combined order pages, aggregated.
+            <strong>Chopping → stuffing</strong>: kg chopped against kg of that mass weighed into stuffing (chopping's own output line is the sum of its inputs, not weighed); a mass not stuffed at the stuffing station has no yield.
+            <strong>Stuffing → dispatch</strong>: per floor batch and product, kg stuffed against kg transferred to dispatch (made up to a week after the period), beside the recipe yield the batch orders expect.
+            <strong>Combined orders</strong>: weighed input against weighed output of closed orders.
+            Batches without output yet are left out of the yield; the lowest and highest batch show batches whose transfers to dispatch do not match what was stuffed. Over a short period, mass chopped one day and stuffed the next makes daily chopping yields swing.</p>
+    @elseif($view === 'execution')
         <div class="row mb-3">
             <div class="col-md-3 col-6"><div class="border rounded p-2"><div class="small text-muted">Planned</div><div class="h5 mb-0">{{ $qty($totals['planned'] ?? 0) }}</div></div></div>
             <div class="col-md-3 col-6"><div class="border rounded p-2"><div class="small text-muted">Posted in WMS</div><div class="h5 mb-0">{{ $qty($totals['posted_wms'] ?? 0) }}</div></div></div>
@@ -76,9 +103,13 @@
                             <td>{{ $r[$k] }}</td>
                         @elseif(in_array($k, ['rate_wms', 'rate_bc']))
                             <td class="text-right {{ $rateClass($r[$k]) }}">{{ $pct($r[$k]) }}</td>
+                        @elseif(in_array($k, $pctCols))
+                            <td class="text-right @if($k === 'yield') font-weight-bold @endif">{{ $pct($r[$k]) }}</td>
+                        @elseif($k === 'variance')
+                            <td class="text-right {{ $varClass($r[$k]) }}">{{ $pts($r[$k]) }}</td>
                         @elseif($k === 'shortage')
                             <td class="text-right @if($r[$k] > 0) text-danger font-weight-bold @endif">{{ $qty($r[$k]) }}</td>
-                        @elseif(in_array($k, ['orders', 'closed', 'ws_lines']))
+                        @elseif(in_array($k, $countCols))
                             <td class="text-right">{{ $r[$k] }}</td>
                         @else
                             <td class="text-right">{{ $qty($r[$k]) }}</td>
@@ -89,7 +120,23 @@
                 <tr><td colspan="{{ count($columns) }}" class="text-muted">Nothing due in this period.</td></tr>
             @endforelse
             </tbody>
-            @if(count($rows))
+            @if(count($rows) && $view === 'yield')
+                <tfoot>
+                @foreach($bySection as $s)
+                    <tr class="font-weight-bold">
+                        @foreach($columns as $k => $h)
+                            @if($k === 'section')<td>{{ $s['section'] }}</td>
+                            @elseif($k === 'item_no')<td>Section total</td>
+                            @elseif(in_array($k, $text))<td></td>
+                            @elseif(in_array($k, $pctCols))<td class="text-right">{{ $pct($s[$k]) }}</td>
+                            @elseif($k === 'variance')<td class="text-right {{ $varClass($s[$k]) }}">{{ $pts($s[$k]) }}</td>
+                            @elseif(in_array($k, $countCols))<td class="text-right">{{ (int) $s[$k] }}</td>
+                            @else<td class="text-right">{{ $qty($s[$k]) }}</td>@endif
+                        @endforeach
+                    </tr>
+                @endforeach
+                </tfoot>
+            @elseif(count($rows))
                 <tfoot><tr class="font-weight-bold">
                     @foreach($columns as $k => $h)
                         @if($k === 'item_no')<td>Total</td>

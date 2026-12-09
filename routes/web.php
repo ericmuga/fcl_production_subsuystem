@@ -191,7 +191,30 @@ Route::post('/sausage/stuffing-weights/history/export', [SausageController::clas
 // Harmonize stuffing orders with the dispatch weight (config production_orders.harmonize)
 Route::get('/sausage/harmonize', [\App\Http\Controllers\StuffingHarmonizeController::class, 'index'])->name('stuffing_harmonize');
 Route::post('/sausage/harmonize', [\App\Http\Controllers\StuffingHarmonizeController::class, 'apply'])->name('stuffing_harmonize_apply');
+// Send stuffing to BC: weighings added up per batch ID, sent under a send ID (BatchSender)
+Route::get('/sausage/send-to-bc', [\App\Http\Controllers\StuffingSendController::class, 'index'])->name('stuffing_send');
+Route::post('/sausage/send-to-bc', [\App\Http\Controllers\StuffingSendController::class, 'send'])->name('stuffing_send_post');
+Route::post('/sausage/send-to-bc/refresh', [\App\Http\Controllers\StuffingSendController::class, 'refresh'])->name('stuffing_send_refresh');
 Route::post('/sausage/harmonize/plan', [\App\Http\Controllers\StuffingHarmonizeController::class, 'matchPlan'])->name('stuffing_harmonize_plan');
+
+/*-------------Combined orders: stuffing -> packing as one order (config/combined.php)------------------ */
+Route::prefix('combined')->group(function () {
+    $c = \App\Http\Controllers\CombinedOrderController::class;
+    Route::get('/', [$c, 'index'])->name('combined_orders');
+    Route::get('/stuffing', [$c, 'stuffing'])->name('combined_stuffing');
+    Route::get('/scale-reading', [$c, 'scaleReading'])->name('combined_scale');
+    Route::get('/packing', [$c, 'packing'])->name('combined_packing');
+    Route::post('/shift', [$c, 'setShift'])->name('combined_shift');
+    Route::post('/combine', [$c, 'combine'])->name('combined_combine');
+    Route::get('/demand', [$c, 'demand'])->name('combined_demand');
+    Route::get('/demand/data', [$c, 'demandData'])->name('combined_demand_data');
+    Route::get('/demand/export', [$c, 'demandExport'])->name('combined_demand_export');
+    Route::post('/demand/chopping', [$c, 'planChopping'])->name('combined_plan_chopping');
+    Route::get('/{id}/lines', [$c, 'lines'])->whereNumber('id')->name('combined_lines');
+    Route::post('/{id}/input', [$c, 'saveInput'])->whereNumber('id')->name('combined_input');
+    Route::post('/{id}/output', [$c, 'saveOutput'])->whereNumber('id')->name('combined_output');
+    Route::post('/{id}/convert', [$c, 'convert'])->whereNumber('id')->name('combined_convert');
+});
 
 /*-------------BC MRP daily plan (integration map S5, S12)------------------ */
 Route::get('/planned-orders', [PlannedOrdersController::class, 'index'])->name('planned_orders');
@@ -275,6 +298,13 @@ Route::post('/recipe/upload', [ChoppingController::class, 'upload'])->name('reci
 | Draft recipe table - the editable copy of RecipeData used while the stuffing
 | production order generation is being proved out. Nothing here touches live.
 */
+/*-------------Recipes in BC: read-only copy of the production BOMs BC uses (BcRecipeCopy)------------------ */
+Route::prefix('bc-recipes')->group(function () {
+    Route::get('/', [App\Http\Controllers\BcRecipeController::class, 'index'])->name('bc_recipes');
+    Route::post('/refresh', [App\Http\Controllers\BcRecipeController::class, 'refresh'])->name('bc_recipes_refresh');
+    Route::get('/export', [App\Http\Controllers\BcRecipeController::class, 'export'])->name('bc_recipes_export');
+});
+
 Route::prefix('recipe-draft')->group(function () {
     Route::get('/', [RecipeDraftController::class, 'index'])->name('recipe_draft_index');
     Route::get('/create', [RecipeDraftController::class, 'create'])->name('recipe_draft_create');

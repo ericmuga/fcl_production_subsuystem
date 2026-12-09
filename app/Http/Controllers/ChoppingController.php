@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Combined\ChoppingPlan;
+use App\Services\Combined\CombinedOrders;
 use App\Exports\ChoppingV2LinesExport;
 use App\Exports\PostedChoppingLinesExport;
 use App\Imports\RecipeImport;
@@ -394,7 +396,14 @@ class ChoppingController extends Controller
             ->orderByDesc('a.id')
             ->get();
 
-        return view('chopping.weigh', compact('title', 'templates', 'choppings', 'helpers', 'scale_configs'));
+        // Tare per vessel, when any is set up for Chopping (Planned Orders > Vessels); otherwise the van's 40 kg as before.
+        $vessels = \Illuminate\Support\Facades\Schema::hasTable('section_vessels') ? PlanWeighingController::vesselsFor('Chopping') : collect();
+        $combined = CombinedOrders::enabled();
+        if ($combined) {
+            $templates = \App\Services\Combined\EndProducts::templates($templates);
+        }
+
+        return view('chopping.weigh', compact('title', 'templates', 'choppings', 'helpers', 'scale_configs', 'vessels', 'combined'));
     }
 
     public function makeChoppingRun(Request $request, Helpers $helpers)
@@ -418,10 +427,14 @@ class ChoppingController extends Controller
             $choppingId = $templateNo .'-'.$incrementalNumber;
 
             // Create a new ChoppingRun entry
-            $insert = DB::table('choppings')->insert([
+            $rowId = DB::table('choppings')->insertGetId([
                 'chopping_id' => $choppingId,
                 'user_id' => Auth::id(),
             ]);
+
+            if (CombinedOrders::enabled()) {
+                (new ChoppingPlan())->started((int) $rowId, $choppingId, (string) $templateNo);
+            }
 
             // Return a JSON response indicating success
             return response()->json([
@@ -514,15 +527,20 @@ class ChoppingController extends Controller
             $todayStart = Carbon::today();
             $allowanceEnd = $todayStart->copy()->addDay()->addMinutes(30);
 
-            DB::transaction(function () use ($request, $helpers, $todayStart, $allowanceEnd) {
+            $outputKg = null;
+            DB::transaction(function () use ($request, $helpers, $todayStart, $allowanceEnd, &$outputKg) {
                 $this->lockChoppingRecord($request, $todayStart, $allowanceEnd);
                 $chopping_id = $this->getChoppingId($request->complete_run_number);
 
                 $choppingLines = $this->getChoppingLines($request, $chopping_id);
                 $this->insertChoppingLines($choppingLines);
 
-                $this->insertOutputItem($request, $chopping_id, $todayStart, $allowanceEnd);
+                $outputKg = $this->insertOutputItem($request, $chopping_id, $todayStart, $allowanceEnd);
             });
+
+            if (CombinedOrders::enabled()) {
+                (new ChoppingPlan())->finished((string) $request->complete_run_number, $todayStart, $allowanceEnd, $outputKg);
+            }
 
             // $this->publishChoppingLines($request, $helpers, $todayStart, $allowanceEnd);
 
@@ -662,7 +680,11 @@ class ChoppingController extends Controller
                 'output' => 1
                 // 'created_at' => now(),
             ]);
+
+            return (float) $totalInsertedWeight;
         }
+
+        return null;
     }
 
     private function publishChoppingLines($request, $helpers, $todayStart, $allowanceEnd)

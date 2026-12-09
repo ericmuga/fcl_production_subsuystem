@@ -3,6 +3,7 @@
 namespace App\Services\BcPlans;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * MRP reports in WMS, per item and location (and per due date when $byDay), for plans due in a date range.
@@ -21,6 +22,9 @@ class PlanReports
     public const REQUIREMENT_STATUSES = ['firm_planned', 'released', 'open', 'closing'];
 
     public ?string $bcError = null;
+
+    /** Yield report: masses chopped in the range that the stuffing station never weighed (other sections). */
+    public array $choppedElsewhere = ['masses' => 0, 'runs' => 0, 'kg' => 0.0];
 
     /** @return array<int, array> rows */
     public function execution(string $from, string $to, ?string $location = null, ?string $item = null, ?string $section = null, bool $byDay = false): array
@@ -103,6 +107,247 @@ class PlanReports
             unset($r);
         }
         return $this->sorted($rows);
+    }
+
+    /** Sections of the yield report (key => label), in production order: each is a hand-over weighed at both ends. */
+    public const YIELD_SECTIONS = [
+        'chopping' => 'Chopping → stuffing',
+        'stuffing' => 'Stuffing → dispatch',
+        'combined' => 'Combined orders',
+    ];
+
+    /**
+     * Yield per section, item and location for work done in the date range: weighed output against weighed input,
+     * added up over every batch: the per-batch yield of the harmonize and combined order pages, aggregated.
+     *
+     *  - chopping  kg chopped (the run's input lines; its output line is that same sum, not weighed) against the kg of
+     *              that mass weighed into stuffing. Masses the stuffing station never weighed in the range went to other
+     *              sections: they are left out and counted in $choppedElsewhere.
+     *  - stuffing  per batch (floor batch + packed item): kg weighed into stuffing against kg on the transfers to
+     *              dispatch, beside the recipe yield (what the generated orders expect). A batch with nothing
+     *              dispatched yet is waiting and left out of the yield.
+     *  - combined  combined orders: weighed input against weighed output; an order not closed yet is waiting.
+     *
+     * @return array<int, array> rows
+     */
+    public function yields(string $from, string $to, ?string $location = null, ?string $item = null, ?string $section = null, bool $byDay = false): array
+    {
+        $entries = [];
+        if (!$section || $section === 'chopping') {
+            $entries = array_merge($entries, $this->choppingYield($from, $to, $byDay));
+        }
+        if (!$section || $section === 'stuffing') {
+            $entries = array_merge($entries, $this->stuffingYield($from, $to));
+        }
+        if ((!$section || $section === 'combined') && Schema::hasTable('combined_orders')) {
+            $entries = array_merge($entries, $this->combinedYield($from, $to));
+        }
+        $like = $item ? '/^' . str_replace('\*', '.*', preg_quote($item, '/')) . '$/i' : null;
+
+        $rows = [];
+        foreach ($entries as $e) {
+            if (($location && $e['location_code'] !== $location) || ($like && !preg_match($like, (string) $e['item_no']))) {
+                continue;
+            }
+            $day = $byDay ? $e['date'] : null;
+            $r = &$rows[$e['section'] . '|' . $this->key((string) $e['item_no'], (string) $e['location_code'], $day)];
+            $r = $r ?? ['date' => $day, 'section' => self::YIELD_SECTIONS[$e['section']], 'section_key' => $e['section'],
+                'item_no' => $e['item_no'], 'description' => null, 'location_code' => $e['location_code'], 'batches' => 0,
+                'input_kg' => 0.0, 'measured_in_kg' => 0.0, 'output_kg' => 0.0, 'recipe_kg' => 0.0, 'recipe_in_kg' => 0.0,
+                'waiting' => 0, 'waiting_kg' => 0.0, 'low_yield' => null, 'high_yield' => null];
+            $r['batches'] += $e['count'];
+            $r['input_kg'] += $e['input_kg'];
+            if ($e['recipe_kg'] !== null) {
+                $r['recipe_kg'] += $e['recipe_kg'];
+                $r['recipe_in_kg'] += $e['input_kg'];
+            }
+            if ($e['output_kg'] > 0) {
+                $r['measured_in_kg'] += $e['input_kg'];
+                $r['output_kg'] += $e['output_kg'];
+                if ($e['per_batch'] && $e['input_kg'] > 0) {
+                    $y = round($e['output_kg'] / $e['input_kg'] * 100, 1);
+                    $r['low_yield'] = $r['low_yield'] === null ? $y : min($r['low_yield'], $y);
+                    $r['high_yield'] = $r['high_yield'] === null ? $y : max($r['high_yield'], $y);
+                }
+            } else {
+                $r['waiting'] += $e['count'];
+                $r['waiting_kg'] += $e['input_kg'];
+            }
+            unset($r);
+        }
+
+        // A mass the stuffing station never weighed in the range went to another section: not this hand-over.
+        $stuffedMasses = [];
+        foreach ($rows as $r) {
+            if ($r['section_key'] === 'chopping' && $r['output_kg'] > 0) {
+                $stuffedMasses[$r['item_no']] = true;
+            }
+        }
+        $this->choppedElsewhere = ['masses' => 0, 'runs' => 0, 'kg' => 0.0];
+        $elsewhere = [];
+        foreach ($rows as $k => $r) {
+            if ($r['section_key'] === 'chopping' && !isset($stuffedMasses[$r['item_no']])) {
+                $elsewhere[$r['item_no']] = true;
+                $this->choppedElsewhere['runs'] += $r['batches'];
+                $this->choppedElsewhere['kg'] += $r['input_kg'];
+                unset($rows[$k]);
+            }
+        }
+        $this->choppedElsewhere['masses'] = count($elsewhere);
+
+        $codes = array_values(array_unique(array_column($rows, 'item_no')));
+        $names = [];
+        foreach (array_chunk($codes, 1000) as $chunk) {
+            $names += DB::table('items')->whereIn('code', $chunk)->pluck('description', 'code')->all();
+            // chopping masses are often only in the chopping templates
+            $missing = array_values(array_diff($chunk, array_keys($names)));
+            if ($missing) {
+                $names += DB::table('template_lines')->whereIn('item_code', $missing)->groupBy('item_code')
+                    ->select('item_code', DB::raw('MAX(description) AS description'))->pluck('description', 'item_code')->all();
+            }
+        }
+        foreach ($rows as &$r) {
+            $r['description'] = $names[$r['item_no']] ?? null;
+            self::yieldFigures($r);
+        }
+        unset($r);
+
+        $rows = array_values($rows);
+        $order = array_flip(array_keys(self::YIELD_SECTIONS));
+        usort($rows, fn($a, $b) => [$a['date'] ?? '', $order[$a['section_key']], $a['item_no'], $a['location_code']]
+            <=> [$b['date'] ?? '', $order[$b['section_key']], $b['item_no'], $b['location_code']]);
+        return $rows;
+    }
+
+    /** Yield report rows added up per section (the section summary), or into one total row when $all. */
+    public static function yieldBySection(array $rows, bool $all = false): array
+    {
+        $sum = ['batches', 'input_kg', 'measured_in_kg', 'output_kg', 'recipe_kg', 'recipe_in_kg', 'waiting', 'waiting_kg'];
+        $out = [];
+        foreach ($rows as $r) {
+            $k = $all ? 'all' : $r['section_key'];
+            $s = &$out[$k];
+            $s = $s ?? ['section' => $all ? 'Total' : $r['section'], 'section_key' => $k, 'low_yield' => null, 'high_yield' => null]
+                + array_fill_keys($sum, 0.0);
+            foreach ($sum as $f) {
+                $s[$f] += $r[$f];
+            }
+            foreach (['low_yield' => 'min', 'high_yield' => 'max'] as $f => $fn) {
+                $s[$f] = $r[$f] === null ? $s[$f] : ($s[$f] === null ? $r[$f] : $fn($s[$f], $r[$f]));
+            }
+            unset($s);
+        }
+        foreach ($out as &$s) {
+            self::yieldFigures($s);
+        }
+        unset($s);
+        return array_values($out);
+    }
+
+    /** Yield, recipe yield, variance and loss of a row, from its sums. */
+    private static function yieldFigures(array &$r): void
+    {
+        $r['yield'] = $r['measured_in_kg'] > 0 ? round($r['output_kg'] / $r['measured_in_kg'] * 100, 1) : null;
+        $r['recipe_yield'] = $r['recipe_in_kg'] > 0 ? round($r['recipe_kg'] / $r['recipe_in_kg'] * 100, 1) : null;
+        $r['variance'] = $r['yield'] !== null && $r['recipe_yield'] !== null ? round($r['yield'] - $r['recipe_yield'], 1) : null;
+        $r['loss_kg'] = $r['measured_in_kg'] - $r['output_kg'];
+    }
+
+    private static function yieldEntry(string $section, ?string $date, string $item, string $location, int $count, float $in,
+        float $out, ?float $recipe, bool $perBatch): array
+    {
+        return ['section' => $section, 'date' => $date, 'item_no' => $item, 'location_code' => $location, 'count' => $count,
+            'input_kg' => $in, 'output_kg' => $out, 'recipe_kg' => $recipe, 'per_batch' => $perBatch];
+    }
+
+    /** Stuffing weighings in the range, one per weighing: date, mass item, weight, floor batch, packed item, recipe output. */
+    private function stuffingWeighings(string $from, string $to)
+    {
+        return DB::table('generated_production_orders')
+            ->whereBetween('transaction_date', [$from, $to])->whereNotNull('idt_transfer_id')
+            ->where('process', '<>', 'Combined')
+            ->groupBy('idt_transfer_id')
+            ->select('idt_transfer_id', DB::raw('MIN(transaction_date) AS date'), DB::raw('MAX(weighed_item) AS mass'),
+                DB::raw('MAX(net_weight) AS kg'), DB::raw('MAX(batch_no) AS batch_no'), DB::raw('MAX(packed_item) AS packed_item'),
+                DB::raw("SUM(CASE WHEN line_type = 'output' AND item_no = packed_item THEN quantity ELSE 0 END) AS recipe_out"),
+                DB::raw("MAX(CASE WHEN line_type = 'output' AND item_no = packed_item THEN location_code END) AS location_code"))
+            ->get();
+    }
+
+    /** Chopping → stuffing, per mass (and day): chopped kg against kg of the mass weighed into stuffing. */
+    private function choppingYield(string $from, string $to, bool $byDay): array
+    {
+        $location = (string) (array_search('Chopping', config('bc_plan.process_by_location', []), true) ?: '');
+        $day = $byDay ? 'CONVERT(date, created_at)' : "''";
+        $chopped = DB::table('chopping_lines')->where('output', 1)
+            ->where('created_at', '>=', $from)->where('created_at', '<', date('Y-m-d', strtotime($to . ' +1 day')))
+            ->groupBy(array_filter(['item_code', $byDay ? DB::raw($day) : null]))
+            ->select('item_code', DB::raw("{$day} AS day"), DB::raw('SUM(weight) AS kg'), DB::raw('COUNT(*) AS runs'))->get();
+
+        $stuffed = [];
+        foreach ($this->stuffingWeighings($from, $to) as $w) {
+            $k = $w->mass . '|' . ($byDay ? substr($w->date, 0, 10) : '');
+            $stuffed[$k] = ($stuffed[$k] ?? 0) + (float) $w->kg;
+        }
+        if (Schema::hasTable('combined_orders')) {
+            DB::table('combined_orders')->whereBetween('production_date', [$from, $to])->where('input_kg', '>', 0)
+                ->get(['mass_item', 'production_date', 'input_kg'])
+                ->each(function ($o) use (&$stuffed, $byDay) {
+                    $k = $o->mass_item . '|' . ($byDay ? substr($o->production_date, 0, 10) : '');
+                    $stuffed[$k] = ($stuffed[$k] ?? 0) + (float) $o->input_kg;
+                });
+        }
+
+        return $chopped->map(function ($c) use ($stuffed, $byDay, $location) {
+            $day = $byDay ? substr($c->day, 0, 10) : null;
+            return self::yieldEntry('chopping', $day, $c->item_code, $location, (int) $c->runs, (float) $c->kg,
+                (float) ($stuffed[$c->item_code . '|' . ($day ?? '')] ?? 0), null, false);
+        })->all();
+    }
+
+    /** Stuffing → dispatch, per batch (floor batch + packed item): kg stuffed against kg transferred to dispatch. */
+    private function stuffingYield(string $from, string $to): array
+    {
+        $batches = [];
+        foreach ($this->stuffingWeighings($from, $to) as $w) {
+            if (!$w->batch_no || !$w->packed_item) {
+                continue;
+            }
+            $b = &$batches[$w->batch_no . '|' . $w->packed_item];
+            $b = $b ?? ['batch_no' => $w->batch_no, 'item' => $w->packed_item, 'date' => substr($w->date, 0, 10), 'loc' => '', 'in' => 0.0, 'recipe' => 0.0];
+            $b['date'] = min($b['date'], substr($w->date, 0, 10));
+            $b['loc'] = $b['loc'] ?: (string) $w->location_code;
+            $b['in'] += (float) $w->kg;
+            $b['recipe'] += (float) $w->recipe_out;
+            unset($b);
+        }
+        // Floor batch numbers come round again every year: only transfers from the start of the range to a week after count.
+        $dispatched = [];
+        foreach (array_chunk(array_values(array_unique(array_column($batches, 'batch_no'))), 1000) as $chunk) {
+            DB::table('idt_transfers')->whereIn('batch_no', $chunk)
+                ->where('transfer_from', config('production_orders.harmonize_output_from', '2055'))
+                ->where('created_at', '>=', $from)->where('created_at', '<', date('Y-m-d', strtotime($to . ' +8 days')))
+                ->groupBy('batch_no', 'product_code')
+                ->select('batch_no', 'product_code', DB::raw('SUM(total_weight) AS kg'))->get()
+                ->each(function ($t) use (&$dispatched) { $dispatched[$t->batch_no . '|' . $t->product_code] = (float) $t->kg; });
+        }
+
+        $out = [];
+        foreach ($batches as $k => $b) {
+            $out[] = self::yieldEntry('stuffing', $b['date'], $b['item'], $b['loc'], 1, $b['in'], $dispatched[$k] ?? 0.0, $b['recipe'], true);
+        }
+        return $out;
+    }
+
+    /** Combined orders made in the range: weighed input against weighed output (closed orders). */
+    private function combinedYield(string $from, string $to): array
+    {
+        return DB::table('combined_orders AS o')->leftJoin('combined_recipes AS r', 'r.code', '=', 'o.recipe_code')
+            ->whereBetween('o.production_date', [$from, $to])->where('o.input_kg', '>', 0)
+            ->get(['o.item_no', 'o.production_date', 'o.input_kg', 'o.output_kg', 'o.status', 'r.packed_from'])
+            ->map(fn($o) => self::yieldEntry('combined', substr($o->production_date, 0, 10), $o->item_no, (string) $o->packed_from, 1,
+                (float) $o->input_kg, $o->status === 'closed' ? (float) $o->output_kg : 0.0, null, true))
+            ->all();
     }
 
     /** CSV text of report rows with the given columns (key => header). */

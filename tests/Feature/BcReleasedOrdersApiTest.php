@@ -47,6 +47,14 @@ class BcReleasedOrdersApiTest extends TestCase
             ->postJson(self::URL, ['source' => 'BC', 'sent_at' => '2026-11-14T06:00:00Z', 'orders' => $orders]);
     }
 
+    public function test_a_bulk_release_is_not_throttled_at_the_api_group_limit()
+    {
+        // 79 orders were released at once; BC posts one request each. The 60/min 'api' limit answered 429 from the 61st.
+        for ($i = 1; $i <= 79; $i++) {
+            $this->send([$this->order(['order_no' => 'TRPO-RL' . $i, 'batches' => []])])->assertOk();
+        }
+    }
+
     public function test_needs_the_token()
     {
         $this->postJson(self::URL, ['orders' => [$this->order()]])->assertStatus(401);

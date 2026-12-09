@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Combined\CombinedOrders;
 use App\Exports\GeneratedProductionOrdersExport;
 use App\Exports\SausageEntriesExport;
 use App\Exports\StuffingWeightsHistoryExport;
@@ -337,8 +338,10 @@ class SausageController extends Controller
             }
         }
 
+        $combined = null;
+
         try {
-            DB::transaction(function () use ($request, $stuffing_batch_no) {
+            DB::transaction(function () use ($request, $stuffing_batch_no, &$combined) {
                 $batchNo = $request->batch . $request->batch_no;
                 $transferId = DB::table('idt_transfers')->insertGetId([
                     'filter1' => $stuffing_batch_no !== '' ? $stuffing_batch_no : 0,
@@ -357,6 +360,21 @@ class SausageController extends Controller
                     'batch_no' => $batchNo,
                     'user_id' => Auth::id(),
                 ]);
+
+                // Combined orders: the transfer of a stuffed batch is the output of its order.
+                $orders = app(CombinedOrders::class);
+                $location = (string) $this->getLocationCode($request->for_export, $request->location_code);
+                $toDispatch = in_array($location, config('combined.dispatch_locations'), true);
+                $order = $toDispatch ? $orders->forDispatch($batchNo, $request->product) : null;
+                if ($order) {
+                    $combined = $orders->linkOutput($order->id, $transferId, !$request->boolean('more_transfers'),
+                        CombinedOrders::currentShift(), Auth::id());
+
+                    return;
+                }
+                if ($toDispatch && $orders->forDispatch($batchNo, $request->product, 'closed')) {
+                    Toastr::warning("Batch {$batchNo} is already closed: this transfer is not on its production order. Tell the supervisor.", 'Combined orders');
+                }
 
                 $packingLine = DB::table('generated_production_orders')
                     ->where('batch_no', $batchNo)
@@ -411,6 +429,9 @@ class SausageController extends Controller
             });
 
             Toastr::success('IDT Transfer recorded successfully', 'Success');
+            if ($combined && $combined->status === 'closed') {
+                Toastr::success("Order {$combined->order_no} closed. " . app(CombinedOrders::class)->send($combined, Auth::user()->username ?? null), 'Combined orders');
+            }
             return redirect()
                 ->back();
         } catch (\Exception $e) {
@@ -555,6 +576,11 @@ class SausageController extends Controller
     }
     public function editIdtIssue(Request $request, Helpers $helpers)
     {
+        if (CombinedOrders::owns((int) $request->item_id)) {
+            Toastr::error('This transfer is on a combined production order, so it cannot be edited here. Tell the supervisor.', 'Error!');
+            return back();
+        }
+
         try {
             $location_code = '3535';
 
@@ -783,6 +809,10 @@ class SausageController extends Controller
             ->distinct()
             ->orderBy('process')
             ->pluck('process');
+
+        if (CombinedOrders::enabled()) {
+            $items = \App\Services\Combined\EndProducts::only($items, 'item_code');
+        }
 
         return view('sausage.stuffing', compact('title','items', 'configs', 'stuffing_transfers', 'recipe_outputs', 'generated_orders', 'generated_packed_items', 'generated_processes', 'helpers'));
     }
@@ -1276,6 +1306,10 @@ class SausageController extends Controller
      */
     private function generateProductionOrders(int $transferId, ?string $weighedItem, ?string $packedItem, float $netWeight, ?string $batchNo, int $userId, string $username, ?Carbon $at = null): array
     {
+        if (CombinedOrders::owns($transferId) || CombinedOrders::covers($weighedItem, $packedItem)) {
+            return ['orders' => 0, 'message' => "{$packedItem} is made on combined orders - skipped."];
+        }
+
         if (!$this->hasRecipeRoute($weighedItem, $packedItem, $netWeight)) {
             return ['orders' => 0, 'message' => "No recipe route from {$weighedItem} to {$packedItem} - skipped."];
         }
@@ -1364,6 +1398,8 @@ class SausageController extends Controller
                 'packed_item' => $packedItem,
                 'batch_no' => $batchNo,
                 'net_weight' => $netWeight,
+            ] + (\App\Services\Stuffing\BatchSender::installed() && $batchNo && $packedItem
+                ? ['batch_uid' => \App\Services\Stuffing\BatchSender::batchId((string) $batchNo, (string) $packedItem, $now->toDateString())] : []) + [
                 'user_id' => $userId,
                 'transaction_date' => $now->toDateString(),
                 'created_at' => $now,
@@ -1408,9 +1444,11 @@ class SausageController extends Controller
         // In review mode the orders wait for the batch's dispatch weight: they are written to
         // ProductionData when the batch is harmonized (Harmonize stuffing batches, or stuffing:harmonize).
         $writer = app(ProductionDataWriter::class);
-        $pushed = $writer->holdsForHarmonization()
-            ? ($writer->enabled() ? ', held for harmonization' : '')
-            : $writer->write($rows, $username);
+        $pushed = \App\Services\Stuffing\BatchSender::holds()
+            ? ($writer->enabled() ? ', held for Send stuffing to BC' : '')
+            : ($writer->holdsForHarmonization()
+                ? ($writer->enabled() ? ', held for harmonization' : '')
+                : $writer->write($rows, $username));
 
         $orders = count($route);
 

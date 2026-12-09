@@ -55,6 +55,11 @@ class EndOfDay
                 $results[$no] = ['ok' => false, 'message' => "{$unposted} weighing(s) captured but not posted: post or delete them first."];
                 continue;
             }
+            $stuffed = config('combined.enabled') ? DB::table('combined_orders')->where('plan_no', $no)->where('status', 'stuffed')->count() : 0;
+            if ($stuffed) {
+                $results[$no] = ['ok' => false, 'message' => "{$stuffed} batch(es) stuffed but not packed yet: close them at the packing station first."];
+                continue;
+            }
             try {
                 // Anything posted in WMS but not sent yet goes to BC before the close request.
                 $waiting = DB::table('generated_production_orders')->where('plan_order_no', $no)->whereNull('bc_staged_at')

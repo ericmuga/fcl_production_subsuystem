@@ -190,6 +190,12 @@
                             <div id="sb_message" class="mt-2 font-weight-bold"></div>
                         </div>
                     </div>
+                    @if(config('combined.enabled'))
+                    <div class="form-check mt-3">
+                        <input type="checkbox" class="form-check-input" id="more_transfers" name="more_transfers" value="1">
+                        <label class="form-check-label" for="more_transfers">More transfers to come for this batch (keep its production order open)</label>
+                    </div>
+                    @endif
                     <div class="div" style="padding-top: 5%">
                         <button type="submit" class="btn btn-primary btn-lg btn-prevent-multiple-submits"
                             onclick="return validateOnSubmit() && validateProductionDate()"><i
