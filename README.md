@@ -7,6 +7,34 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## Runtime and Laravel upgrade
+
+This application uses Laravel 13, Tinker 3, PHPUnit 12, and PHP 8.3–8.5. PHP 8.6 is excluded by the Composer PHP constraint pending framework and dependency support.
+
+On this Windows workstation, select the installed PHP 8.3 executable for the current PowerShell session before running Composer, Artisan, or workers:
+
+```powershell
+$env:Path = 'C:\php-8.3.6-nts-Win32-vs16-x64;' + $env:Path
+php -v
+composer install
+php artisan --version
+php artisan serve
+```
+
+Configure IIS/Nginx and background workers to use a supported PHP version as well. After deploying the updated dependencies, clear configuration, route, and compiled view caches with `php artisan config:clear`, `php artisan route:clear`, and `php artisan view:clear`, then restart long-running workers using the normal service procedure. The upgrade retains the existing application structure and does not require database migrations.
+
+The PHPUnit configuration defaults to an isolated in-memory SQLite database. These checks cover login rendering, forecast workbook conversion, and packing materials without requiring the application database:
+
+```powershell
+php vendor/phpunit/phpunit/phpunit tests/Unit tests/Feature/ExampleTest.php tests/Feature/DemandForecastConversionTest.php tests/Feature/SausagePackingMaterialsTest.php
+```
+
+The production-plan integration tests use `phpunit.integration.xml`, which reads the database connection from `.env` (or `.env.testing`, when present). Run this only against the migrated SQL Server test database with suitable fixtures; the tests insert and update records within rollback transactions:
+
+```powershell
+php vendor/phpunit/phpunit/phpunit -c phpunit.integration.xml
+```
+
 ## Demand forecast conversion
 
 On Planned Orders, upload an `.xlsx` workbook containing the `Forecast By SKU` sheet and select the forecast week's Monday. The download has the ERP demand forecast headers and one row per listed SKU and day with a positive `Vol Pcs` value (Monday–Sunday). Quantities use `PC`; variant and base quantity are blank. Set the forecast name, location and component flag before downloading; no data is sent to BC. Recalculate and save formulas in Excel before uploading.

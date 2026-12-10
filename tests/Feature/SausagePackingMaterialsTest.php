@@ -217,9 +217,7 @@ class SausagePackingMaterialsTest extends TestCase
         $this->assertEquals(244.8, DB::table('generated_production_orders')->where('id', 2)->value('quantity'));
     }
 
-    /**
-     * @dataProvider invalidRecipeCases
-     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalidRecipeCases')]
     public function test_invalid_recipes_roll_back_the_transfer_and_all_order_updates($base, $material, $extra): void
     {
         $this->orderLine(1, 'ORDER-1', 'J31019129', 24.47802, 'output');
@@ -243,7 +241,7 @@ class SausagePackingMaterialsTest extends TestCase
         $this->assertEquals(4.56199, DB::table('generated_production_orders')->where('id', 2)->value('quantity'));
     }
 
-    public function invalidRecipeCases(): array
+    public static function invalidRecipeCases(): array
     {
         return [
             'missing base' => [null, 18.6371, null],

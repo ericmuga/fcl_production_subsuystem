@@ -130,7 +130,7 @@ class CombinedOrdersTest extends TestCase
         return $this->orders->recordInput($id, $kg, today(), 'DAY', $this->user->id, true);
     }
 
-    private function output(int $id, float $kg, bool $last = true, string $location = '3535', bool $confirmed = false): object
+    private function recordOutput(int $id, float $kg, bool $last = true, string $location = '3535', bool $confirmed = false): object
     {
         return $this->orders->recordOutput($id, ['total_weight' => $kg, 'location_code' => $location, 'transfer_type' => 0],
             $last, 'NIGHT', $this->user->id, $confirmed);
@@ -246,7 +246,7 @@ class CombinedOrdersTest extends TestCase
         $this->assertFalse(DB::table('generated_production_orders')->where('production_order_no', $o->order_no)
             ->where(fn($q) => $q->whereNotNull('transaction_id')->orWhereNotNull('plan_order_no'))->exists());
 
-        $o = $this->output($id, 78);
+        $o = $this->recordOutput($id, 78);
         $this->assertSame('closed', $o->status);
         $this->assertEquals(78.0, (float) $o->output_kg);
         // Measured in and out; casings follow the input, film follows the output.
@@ -267,7 +267,7 @@ class CombinedOrdersTest extends TestCase
         $this->orders->plan();
         $id = $this->list()[0]->id;
         $this->input($id);
-        $this->orders->send($this->output($id, 78), 'tester');
+        $this->orders->send($this->recordOutput($id, 78), 'tester');
         $this->assertSame([], $this->closed);
     }
 
@@ -277,8 +277,8 @@ class CombinedOrdersTest extends TestCase
         $this->orders->combine(2, $this->user->id);
         $id = $this->list()[0]->id;
         $this->input($id, 160);
-        $this->assertSame('stuffed', $this->output($id, 99, false)->status);
-        $o = $this->output($id, 49.5, true, '3600');
+        $this->assertSame('stuffed', $this->recordOutput($id, 99, false)->status);
+        $o = $this->recordOutput($id, 49.5, true, '3600');
         // Two BC batches x two locations: per batch, a local and an export posting, each with half of everything.
         $nos = [$o->order_no, $o->order_no . '-2', $o->order_no . '-3', $o->order_no . '-4'];
         [$local1, $export1, $local2, $export2] = array_map(fn($no) => $this->lines($no), $nos);
@@ -300,7 +300,7 @@ class CombinedOrdersTest extends TestCase
         $this->orders->combine(2, $this->user->id);
         $id = $this->list()[0]->id;
         $this->input($id, 161.3);
-        $o = $this->output($id, 157.9);
+        $o = $this->recordOutput($id, 157.9);
         $first = $this->lines($o->order_no);
         $second = $this->lines($o->order_no . '-2');
         // Each BC batch gets its share (here half); together exactly what was weighed.
@@ -326,7 +326,7 @@ class CombinedOrdersTest extends TestCase
         $id = $this->list()[0]->id;
         $count = DB::table('idt_transfers')->count();
         try {
-            $this->output($id, 10, true, '3535', true);
+            $this->recordOutput($id, 10, true, '3535', true);
             $this->fail('packed before stuffing');
         } catch (CombinedOrderException $e) {
             $this->assertStringContainsString('not been stuffed', $e->getMessage());
@@ -334,12 +334,12 @@ class CombinedOrdersTest extends TestCase
         $this->assertSame($count, DB::table('idt_transfers')->count());   // nothing half saved
         $this->input($id);
         try {
-            $this->output($id, 85);
+            $this->recordOutput($id, 85);
             $this->fail('no confirmation asked');
         } catch (CombinedOrderException $e) {
             $this->assertTrue($e->confirmable);
         }
-        $this->assertSame('closed', $this->output($id, 85, true, '3535', true)->status);
+        $this->assertSame('closed', $this->recordOutput($id, 85, true, '3535', true)->status);
         $this->expectException(CombinedOrderException::class);
         $this->input($id);
     }
@@ -374,7 +374,7 @@ class CombinedOrdersTest extends TestCase
             $this->assertTrue($e->confirmable);
         }
         $this->assertNull($this->orders->convert($id, 'JZD', null, $this->user->id, true)->plan_no);
-        $o = $this->output($id, 79);
+        $o = $this->recordOutput($id, 79);
         config(['bc_plan.push_unplanned' => false]);
         $this->assertSame(1, (new ExecutionPublisher())->run(10, true, [$o->order_no])['candidates']);
         $this->expectException(CombinedOrderException::class);
@@ -477,7 +477,7 @@ class CombinedOrdersTest extends TestCase
         $this->orders->plan();
         [$first, $second] = $this->list()->all();
         $this->input($first->id);
-        $this->output($first->id, 10, false);      // being packed: no longer stuffing's work
+        $this->recordOutput($first->id, 10, false);      // being packed: no longer stuffing's work
         $this->actingAs($this->user);
         $row = fn($o) => '<strong>' . $o->batch_no . '</strong>';
         $this->get(route('combined_stuffing'))->assertSee($row($second), false)->assertDontSee($row($first), false)

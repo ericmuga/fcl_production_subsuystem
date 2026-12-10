@@ -73,7 +73,7 @@ class PlanPurgeTest extends TestCase
         ]);
     }
 
-    private function status(string $no): ?string
+    private function planStatus(string $no): ?string
     {
         return DB::table('bc_plan_orders')->where('plan_no', $no)->value('status');
     }
@@ -97,9 +97,9 @@ class PlanPurgeTest extends TestCase
         $this->assertTrue($r['ZZPG-FREE']['ok']);
         $this->assertFalse($r['ZZPG-WEIGHED']['ok']);
         $this->assertFalse($r['ZZPG-CLOSED']['ok']);
-        $this->assertSame('purging', $this->status('ZZPG-OPEN'));
+        $this->assertSame('purging', $this->planStatus('ZZPG-OPEN'));
         $this->assertSame('open', DB::table('bc_plan_orders')->where('plan_no', 'ZZPG-OPEN')->value('purge_from_status'));
-        $this->assertSame('open', $this->status('ZZPG-WEIGHED'));
+        $this->assertSame('open', $this->planStatus('ZZPG-WEIGHED'));
 
         // no more weighing on an order being purged
         $this->actingAs($this->user)->postJson('/planned-orders/ZZPG-OPEN/batches/ZZPG-OPEN-1/weighings', ['item_no' => 'ZJ1', 'gross_kg' => 5])
@@ -113,9 +113,9 @@ class PlanPurgeTest extends TestCase
 
         $this->assertSame(['ZZPG-FREE'], $this->requested);
         $this->assertTrue($r['ZZPG-OPEN']['withdrawn']);
-        $this->assertSame('withdrawn', $this->status('ZZPG-OPEN'));
+        $this->assertSame('withdrawn', $this->planStatus('ZZPG-OPEN'));
         $this->assertSame('cancelled', DB::table('bc_plan_batches')->where('plan_no', 'ZZPG-OPEN')->value('wms_status'));
-        $this->assertSame('open', $this->status('ZZPG-WEIGHED'), 'acted on in WMS: left alone');
+        $this->assertSame('open', $this->planStatus('ZZPG-WEIGHED'), 'acted on in WMS: left alone');
         $this->assertSame(1, app(PlanPurge::class)->forget(['ZZPG-OPEN']));
     }
 
@@ -129,9 +129,9 @@ class PlanPurgeTest extends TestCase
         $r = app(PlanPurge::class)->refresh();
 
         $this->assertSame(['deleted' => 1, 'kept' => 1], $r);
-        $this->assertSame('withdrawn', $this->status('ZZPG-FREE'));
+        $this->assertSame('withdrawn', $this->planStatus('ZZPG-FREE'));
         $this->assertSame('cancelled', DB::table('bc_plan_batches')->where('plan_no', 'ZZPG-FREE')->value('wms_status'));
-        $this->assertSame('open', $this->status('ZZPG-OPEN'));
+        $this->assertSame('open', $this->planStatus('ZZPG-OPEN'));
         $this->assertStringContainsString('item ledger entries', DB::table('bc_plan_orders')->where('plan_no', 'ZZPG-OPEN')->value('purge_message'));
     }
 
@@ -141,10 +141,10 @@ class PlanPurgeTest extends TestCase
         $n = app(PlanPurge::class)->forget(['ZZPG-FREE', 'ZZPG-WEIGHED']);
 
         $this->assertSame(1, $n);
-        $this->assertNull($this->status('ZZPG-FREE'));
+        $this->assertNull($this->planStatus('ZZPG-FREE'));
         $this->assertSame(0, DB::table('bc_plan_order_components')->where('plan_no', 'ZZPG-FREE')->count());
         $this->assertSame(0, DB::table('bc_plan_batches')->where('plan_no', 'ZZPG-FREE')->count());
-        $this->assertSame('withdrawn', $this->status('ZZPG-WEIGHED'), 'kept for the record');
+        $this->assertSame('withdrawn', $this->planStatus('ZZPG-WEIGHED'), 'kept for the record');
     }
 
     public function test_sync_does_not_reopen_an_order_being_purged()
@@ -158,7 +158,7 @@ class PlanPurgeTest extends TestCase
             'planned_qty' => 90, 'executed_qty' => 0, 'remaining_qty' => 90, 'status' => 'released', 'bc_modified_at' => null,
             'closed_at' => null, 'closed_by' => null, 'components' => [], 'batches' => [],
         ]]);
-        $this->assertSame('purging', $this->status('ZZPG-FREE'));
+        $this->assertSame('purging', $this->planStatus('ZZPG-FREE'));
     }
 
     public function test_page_lists_and_requests()
@@ -167,7 +167,7 @@ class PlanPurgeTest extends TestCase
             ->assertSee('ZZPG-FREE')->assertSee('ZZPG-WEIGHED')->assertSee('Acted on, kept');
         $this->actingAs($this->user)->post('/planned-orders/purge', ['plans' => ['ZZPG-FREE']])->assertRedirect();
         $this->assertSame(['ZZPG-FREE'], $this->requested);
-        $this->assertSame('purging', $this->status('ZZPG-FREE'));
+        $this->assertSame('purging', $this->planStatus('ZZPG-FREE'));
     }
 
     public function test_command_lists_without_apply_and_requests_with_it()
