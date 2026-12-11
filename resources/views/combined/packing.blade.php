@@ -85,6 +85,7 @@
 @endif
 @unless($order)
 @include('combined._parts', ['part' => 'orders', 'station' => 'packing'])
+@include('combined._packing_plans')
 @endunless
 @endsection
 

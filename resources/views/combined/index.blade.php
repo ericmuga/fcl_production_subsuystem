@@ -5,6 +5,7 @@
 @endsection
 
 @section('content')
+@include('combined._packing_plans')
 @if($from !== today()->toDateString())<p class="badge badge-warning">{{ $from < today()->toDateString() ? 'Backdated order' : 'Postdated order' }}</p>@endif
 <div class="card"><div class="card-body d-flex flex-wrap align-items-end">
     <form method="get" class="form-inline mr-4">

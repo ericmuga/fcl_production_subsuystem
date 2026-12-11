@@ -29,12 +29,13 @@ class MrpStationCaptureTest extends TestCase
         PlanProcess::flush();
         Schema::create('bc_plan_orders', function (Blueprint $t) {
             $t->string('plan_no')->primary();
-            foreach (['item_no', 'location_code', 'bc_location_code', 'plan_date', 'process', 'status', 'description', 'uom'] as $c) {
+            foreach (['item_no', 'location_code', 'bc_location_code', 'plan_date', 'process', 'status', 'description', 'uom', 'section'] as $c) {
                 $t->string($c)->nullable();
             }
             $t->decimal('planned_qty')->default(100);
         });
         Schema::create('template_header', function (Blueprint $t) { $t->id(); $t->string('template_no'); });
+        Schema::create('bc_plan_batches', function (Blueprint $t) { $t->string('plan_no'); $t->string('wms_status'); });
         Schema::create('template_lines', function (Blueprint $t) {
             $t->id(); $t->string('template_no'); $t->string('item_code'); $t->string('type');
         });
@@ -58,7 +59,7 @@ class MrpStationCaptureTest extends TestCase
         });
         Schema::create('combined_recipes', function (Blueprint $t) {
             $t->string('code');
-            foreach (['description', 'filled_item', 'packed_from', 'steps'] as $c) { $t->string($c)->nullable(); }
+            foreach (['description', 'filled_item', 'packed_from', 'steps', 'packed_item', 'status', 'issues'] as $c) { $t->string($c)->nullable(); }
             $t->decimal('mass_qty')->default(80); $t->decimal('batch_size')->default(80);
         });
         Schema::create('combined_order_batches', function (Blueprint $t) { $t->integer('order_id'); });
@@ -245,5 +246,27 @@ class MrpStationCaptureTest extends TestCase
         $this->assertStringContainsString('Cancelled', $html);
         $this->assertStringContainsString('plan: "TEST"', $html);
         $this->assertStringNotContainsString('Closed Chopping Runs Registry', $html);
+    }
+
+    public function test_pushed_packing_plan_is_visible_when_its_combined_recipe_is_excluded(): void
+    {
+        $this->plan('PUSHED', 'Packing', '2026-12-14');
+        $this->plan('OTHER-DAY', 'Packing', '2026-12-15');
+        $this->plan('CHOPPING', 'Chopping', '2026-12-14');
+        DB::table('combined_recipes')->insert(['code' => 'EXCLUDED', 'packed_item' => 'JPACK', 'status' => 'excluded', 'issues' => 'Legacy generation exclusion']);
+        DB::table('bc_plan_batches')->insert(['plan_no' => 'PUSHED', 'wms_status' => 'pending']);
+        $service = new \App\Services\Combined\StandalonePackingPlans();
+        $rows = $service->forDay('2026-12-14');
+        $this->assertSame(['PUSHED'], $rows->pluck('plan_no')->all());
+        $this->assertSame('planned', $rows->first()->capture_state);
+        $this->assertSame(1, $rows->first()->batch_count);
+        $html = view('combined._packing_plans', ['packingPlans' => $rows])->render();
+        $this->assertStringContainsString('PUSHED', $html);
+        $this->assertStringContainsString('Legacy generation exclusion', $html);
+        $controller = new CombinedOrderController(new CombinedOrders());
+        [, $filter] = (new \ReflectionMethod($controller, 'station'))->invoke($controller, Request::create('/', 'GET', ['workdate' => '2026-12-14']), 'packing');
+        $this->assertSame(1, $filter['stats']['planned']);
+        DB::table('combined_orders')->insert(['plan_no' => 'PUSHED', 'status' => 'pending']);
+        $this->assertCount(0, $service->forDay('2026-12-14'), 'A combined plan must not appear twice.');
     }
 }

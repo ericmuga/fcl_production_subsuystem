@@ -63,6 +63,11 @@ class CombinedOrderController extends Controller
         foreach ((clone $query)->get() as $row) {
             $filter['stats'][\App\Services\Combined\StationState::of($row, $station)]++;
         }
+        if ($station === 'packing') {
+            foreach ((new \App\Services\Combined\StandalonePackingPlans())->forDay($filter['workdate'], $filter['area']) as $plan) {
+                $filter['stats'][$plan->capture_state]++;
+            }
+        }
         $state = \App\Services\Combined\StationState::sql($station);
         $query->when($filter['status'] !== 'all', fn($q) => $q->whereRaw("($state) = ?", [$filter['status']]));
         return [$query, $filter];
@@ -161,6 +166,8 @@ class CombinedOrderController extends Controller
         $this->orders->plan();
         $title = 'Packing Station';
         [$query, $filter] = $this->station($request, 'packing');
+        $packingPlans = (new \App\Services\Combined\StandalonePackingPlans())->forDay($filter['workdate'], $filter['area'])
+            ->filter(fn($p) => $filter['status'] === 'all' || $p->capture_state === $filter['status']);
         $filter['total'] = (clone $query)->count();
         $list = $query->orderByRaw("CASE o.status WHEN 'stuffed' THEN 0 ELSE 1 END")
             ->orderBy('o.production_date')->orderBy('o.item_no')->orderBy('o.batch_seq')->limit(self::LIST_LIMIT)->get();
@@ -169,7 +176,7 @@ class CombinedOrderController extends Controller
         $alternatives = $order && (float) $order->output_kg <= 0 ? $this->orders->alternatives($order) : collect();
         $item = $order ? DB::table('items')->where('code', $order->item_no)->first(['qty_per_unit_of_measure', 'unit_count_per_crate', 'description']) : null;
         $chillers = DB::table('chillers')->select('chiller_code', 'location_code', 'description')->get();
-        return view('combined.packing', $this->shared() + compact('title', 'list', 'order', 'filter', 'weighings', 'alternatives', 'item', 'chillers'));
+        return view('combined.packing', $this->shared() + compact('title', 'list', 'order', 'filter', 'weighings', 'alternatives', 'item', 'chillers', 'packingPlans'));
     }
 
     /** The same fields and calculation as the despatch IDT screen; the weight is worked out again here. */
@@ -228,6 +235,8 @@ class CombinedOrderController extends Controller
         $statuses = ['pending', 'stuffed', 'closed', 'cancelled'];
         $area = isset(config('combined.areas')[$request->input('area')]) ? $request->input('area') : 'all';
         $areas = array_keys(config('combined.areas'));
+        $packingPlans = $step === 'stuffing' ? collect() : (new \App\Services\Combined\StandalonePackingPlans())->forDay($from, $area)
+            ->filter(fn($p) => $status === 'all' || $p->capture_state === $status);
         $orders = $this->query($statuses)
             ->when(in_array($status, ['planned', 'in_progress', 'completed', 'cancelled']), fn($q) => $q->whereRaw('('.\App\Services\Combined\StationState::sql($step === 'stuffing' ? 'stuffing' : 'packing').') = ?', [$status]))
             ->when($area !== 'all', fn($q) => $q->whereIn('r.packed_from', config('combined.areas')[$area]))
@@ -238,7 +247,7 @@ class CombinedOrderController extends Controller
             ->whereDate('o.plan_date', $from)
             ->orderBy('o.production_date')->orderBy('o.mass_item')->orderBy('o.batch_seq')->limit(1000)->get();
         $multiple = CombinedOrders::multiple();
-        return view('combined.index', $this->shared() + compact('title', 'from', 'to', 'status', 'step', 'area', 'areas', 'orders', 'multiple'));
+        return view('combined.index', $this->shared() + compact('title', 'from', 'to', 'status', 'step', 'area', 'areas', 'orders', 'multiple', 'packingPlans'));
     }
 
     public function lines(int $id)
