@@ -33,6 +33,7 @@ class MrpStationCaptureTest extends TestCase
                 $t->string($c)->nullable();
             }
             $t->decimal('planned_qty')->default(100);
+            $t->decimal('executed_qty')->default(0);
         });
         Schema::create('template_header', function (Blueprint $t) { $t->id(); $t->string('template_no'); });
         Schema::create('bc_plan_batches', function (Blueprint $t) {
@@ -94,6 +95,38 @@ class MrpStationCaptureTest extends TestCase
         });
         (require base_path('database/migrations/2026_12_11_180000_create_station_order_links.php'))->up();
         Schema::table('idt_transfers', fn(Blueprint $t) => $t->boolean('manual_weight')->default(false));
+    }
+
+    public function test_execution_counts_local_packing_allocations_once_on_the_plan_workdate(): void
+    {
+        Schema::create('generated_production_orders', function (Blueprint $t) {
+            $t->string('plan_order_no'); $t->string('line_type'); $t->decimal('quantity', 18, 5);
+        });
+        $this->plan('PACK', 'Packing', '2026-12-14');
+        $this->plan('OTHER', 'Packing', '2026-12-15');
+        DB::table('bc_plan_orders')->where('plan_no', 'PACK')->update(['planned_qty' => 1000, 'executed_qty' => 20]);
+        DB::table('generated_production_orders')->insert([
+            ['plan_order_no' => 'PACK', 'line_type' => 'output', 'quantity' => 50],
+            ['plan_order_no' => 'PACK', 'line_type' => 'consumption', 'quantity' => 200],
+        ]);
+        // Two incoming batches share one physical IDT; a later partial IDT adds output.
+        foreach ([['PACK', 1, 'local', 1, 75.5], ['PACK', 1, 'local', 2, 75.5],
+            ['PACK', 2, 'local', 1, 25], ['PACK', 3, 'combined', 3, 50],
+            ['OTHER', 4, 'local', 4, 500]] as [$plan, $transfer, $kind, $incoming, $kg]) {
+            DB::table('packing_plan_transfers')->insert(['plan_no' => $plan, 'transfer_id' => $transfer,
+                'incoming_kind' => $kind, 'incoming_id' => $incoming, 'batch_codes' => '[]',
+                'quantity_kg' => $kg, 'created_at' => '2026-12-11 12:00:00']);
+        }
+        $service = new \App\Services\BcPlans\PlanReports();
+        $rows = $service->execution('2026-12-14', '2026-12-14', null, 'JPACK', null, true);
+        $this->assertCount(1, $rows);
+        $this->assertSame('2026-12-14', $rows[0]['date']);
+        $this->assertEquals(226, $rows[0]['posted_wms']);
+        $this->assertEquals(774, $rows[0]['remaining']);
+        $this->assertEquals(22.6, $rows[0]['rate_wms']);
+        $this->assertEquals(20, $rows[0]['posted_bc']);
+        $this->assertEquals(2, $rows[0]['rate_bc']);
+        $this->assertSame([], $service->execution('2026-12-11', '2026-12-11', null, 'JPACK'));
     }
 
     private function plan(string $no, string $process = 'Chopping', string $date = '2026-12-11', string $status = 'open'): void

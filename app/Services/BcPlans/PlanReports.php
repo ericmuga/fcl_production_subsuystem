@@ -371,13 +371,23 @@ class PlanReports
             ->when($section, fn($q) => $q->where('sections', 'like', '%' . $section . '%'));
     }
 
-    /** Output posted in WMS per plan (batch orders, all runs). */
+    /** Output posted in WMS per plan, attributed to the plan's workdate. */
     private function postedOutput(array $planNos): array
     {
         $out = [];
         foreach (array_chunk($planNos, 1000) as $chunk) {
             $out += DB::table('generated_production_orders')->whereIn('plan_order_no', $chunk)->where('line_type', 'output')
                 ->groupBy('plan_order_no')->select('plan_order_no', DB::raw('SUM(quantity) AS qty'))->pluck('qty', 'plan_order_no')->all();
+            // Local station captures allocate each IDT's mass across its incoming
+            // batches. Combined captures already generate production output above.
+            if (Schema::hasTable('packing_plan_transfers')) {
+                $captured = DB::table('packing_plan_transfers')->whereIn('plan_no', $chunk)
+                    ->where('incoming_kind', 'local')->groupBy('plan_no')
+                    ->select('plan_no', DB::raw('SUM(quantity_kg) AS qty'))->pluck('qty', 'plan_no');
+                foreach ($captured as $plan => $qty) {
+                    $out[$plan] = (float) ($out[$plan] ?? 0) + (float) $qty;
+                }
+            }
         }
         return $out;
     }

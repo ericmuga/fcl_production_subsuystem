@@ -85,7 +85,7 @@
             <div class="col-md-3 col-6"><div class="border rounded p-2"><div class="small text-muted">Execution % (WMS)</div><div class="h5 mb-0 {{ $rateClass($totals['rate_wms']) }}">{{ $pct($totals['rate_wms']) }}</div></div></div>
             <div class="col-md-3 col-6"><div class="border rounded p-2"><div class="small text-muted">Execution % (BC)</div><div class="h5 mb-0 {{ $rateClass($totals['rate_bc']) }}">{{ $pct($totals['rate_bc']) }}</div></div></div>
         </div>
-        <p class="small text-muted">Plans due in the period that were released to WMS. WMS counts batch orders posted at the weighing station; BC counts output BC has posted. Firm planned output is not part of the rate.</p>
+        <p class="small text-muted">Plans due in the period that were released to WMS. WMS counts posted batch output and linked packing transfers, including partial packing, against the plan workdate. BC counts output BC has posted. Firm planned output is not part of the rate.</p>
     @else
         <p class="small text-muted">Components of plans due in the period (firm planned, released, open and closing). Remaining need = need less what WMS has consumed. Stock and purchase orders are per location in BC; worksheet columns are the latest planning proposals not yet carried out.</p>
     @endif
