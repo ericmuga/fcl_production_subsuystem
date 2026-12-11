@@ -365,11 +365,24 @@ class ChoppingController extends Controller
         return $sum_qty;
     }
 
-    public function weigh(Helpers $helpers, $filter = null)
+    public function weigh(Request $request, Helpers $helpers, $filter = null)
     {
-        $title = "Chopping-V2";
-
-        $date_filter = today()->subDays(7);
+        $data = $request->validate(['workdate' => 'nullable|date_format:Y-m-d', 'plan' => 'nullable|string|max:50', 'template' => 'nullable|string|max:50']);
+        $workdate = $data['workdate'] ?? today()->toDateString();
+        $derive = $request->boolean('derive');
+        if (!$request->filled('plan')) {
+            return redirect()->route('chopping_orders', compact('workdate') + ['derive' => (int) $derive]);
+        }
+        $choices = (new \App\Services\Combined\ChoppingOrders())->choices($workdate, $derive);
+        $selectedPlan = $choices->first(fn($c) => $c->plan_no === $request->plan && $c->template === $request->template);
+        abort_unless($selectedPlan, 404);
+        $stats = $choices->countBy('state');
+        $status = 'all';
+        $title = 'Chopping — '.$selectedPlan->plan_no;
+        $meterRuns = DB::table('choppings')->where('plan_order_no', $selectedPlan->plan_no)
+            ->where('chopping_id', 'like', $selectedPlan->template.'-%')->orderByDesc('id')->get();
+        $unlinkedRuns = DB::table('choppings')->whereNull('plan_order_no')->where('status', 0)
+            ->whereDate('created_at', today())->where('chopping_id', 'like', $selectedPlan->template.'-%')->get();
 
         $templates = DB::table('template_header')
             ->where('template_lines.main_product', 'Yes')
@@ -384,58 +397,55 @@ class ChoppingController extends Controller
             ->keyBy('scale')
             ->toArray();
 
-        $choppings = DB::table('choppings as a')
-            ->join('users as b', 'a.user_id', '=', 'b.id')
-            ->join('template_header as c', function ($join) {
-                $join->on(DB::raw("LEFT(a.chopping_id, CHARINDEX('-', a.chopping_id + '-') - 1)"), '=', 'c.template_no');
-            })
-            ->leftJoin('users as d', 'a.closed_by', '=', 'd.id') // Join with users table again for closed_by
-            ->where('a.status', 1)
-            ->whereDate('a.created_at', today())
-            ->select('a.*', 'b.username as creator_username', 'c.template_name', 'd.username as closer_username') // Select the username for the closer
-            ->orderByDesc('a.id')
-            ->get();
-
         // Tare per vessel, when any is set up for Chopping (Planned Orders > Vessels); otherwise the van's 40 kg as before.
         $vessels = \Illuminate\Support\Facades\Schema::hasTable('section_vessels') ? PlanWeighingController::vesselsFor('Chopping') : collect();
-        $combined = CombinedOrders::enabled();
-        if ($combined) {
-            $templates = \App\Services\Combined\EndProducts::templates($templates);
-        }
-
-        return view('chopping.weigh', compact('title', 'templates', 'choppings', 'helpers', 'scale_configs', 'vessels', 'combined'));
+        return view('chopping.weigh', compact('title', 'templates', 'helpers', 'scale_configs', 'vessels', 'selectedPlan', 'workdate', 'derive', 'stats', 'status', 'meterRuns', 'unlinkedRuns'));
     }
 
     public function makeChoppingRun(Request $request, Helpers $helpers)
     {
-        // Validate the request data if necessary
-        $validatedData = $request->validate([
-            // 'field_name' => 'validation_rules',
+        $request->validate([
+            'plan' => 'required|string|max:50',
+            'workdate' => 'required|date_format:Y-m-d',
+            'template_no' => 'required|string|max:50',
         ]);
 
+        $choice = (new \App\Services\Combined\ChoppingOrders())->choices($request->workdate, $request->boolean('derive'))
+            ->first(fn($c) => $c->plan_no === $request->plan && $c->template === $request->template_no);
+        abort_unless($choice && in_array($choice->state, ['planned', 'in_progress']), 422, 'Select an unposted chopping plan first.');
         try {
             $templateNo = $request->input('template_no');
 
-            // Get the count of existing runs for the same template_no and date
-            $count = DB::table('choppings')
-                        ->where('chopping_id', 'LIKE', $templateNo . '%')
-                        ->whereDate('created_at', today())
-                        ->count();
+            $choppingId = DB::transaction(function () use ($request, $templateNo) {
+                DB::table('template_header')->where('template_no', $templateNo)->lockForUpdate()->first();
+                $plan = DB::table('bc_plan_orders')->where('plan_no', $request->plan)->lockForUpdate()->first();
+                abort_unless($plan && !in_array($plan->status, ['closed', 'withdrawn', 'cancelled']), 409);
+                // Get the count of existing runs for the same template_no and date
+                $count = DB::table('choppings')
+                            ->where('chopping_id', 'LIKE', $templateNo . '%')
+                            ->whereDate('created_at', today())
+                            ->count();
 
-            // Calculate the next incremental number
-            $incrementalNumber = $count + 1;
-            $choppingId = $templateNo .'-'.$incrementalNumber;
+                // Calculate the next incremental number
+                $incrementalNumber = $count + 1;
+                $choppingId = $templateNo .'-'.$incrementalNumber;
 
-            // Create a new ChoppingRun entry
-            $rowId = DB::table('choppings')->insertGetId([
-                'chopping_id' => $choppingId,
-                'user_id' => Auth::id(),
-            ]);
+                // Create a new ChoppingRun entry
+                $rowId = DB::table('choppings')->insertGetId([
+                    'chopping_id' => $choppingId,
+                    'plan_order_no' => $request->plan,
+                    'workdate' => $request->workdate,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                    'user_id' => Auth::id(),
+                ]);
 
-            if (CombinedOrders::enabled()) {
-                (new ChoppingPlan())->started((int) $rowId, $choppingId, (string) $templateNo);
-            }
+                if (CombinedOrders::enabled()) {
+                    (new ChoppingPlan())->started((int) $rowId, $choppingId, (string) $templateNo, $request->workdate);
+                }
 
+                return $choppingId;
+            });
             // Return a JSON response indicating success
             return response()->json([
                 'success' => true,
@@ -462,8 +472,10 @@ class ChoppingController extends Controller
 
         $runs = DB::table('choppings')
                     ->where('status', 0)
+                    ->where('plan_order_no', $request->input('plan'))
                     ->whereBetween('created_at', [$todayStart, $allowanceEnd])
                     ->where('chopping_id', 'LIKE', $templateNo . '%')
+                    ->orderBy('id')
                     ->select('chopping_id')
                     ->get();
 
@@ -496,14 +508,22 @@ class ChoppingController extends Controller
 
     public function saveChoppingWeights(Request $request)
     {
+        $request->validate(['batch' => 'required|string|max:100', 'product' => 'required|string|max:50', 'net' => 'required|numeric|gt:0']);
+        $run = DB::table('choppings')->where('chopping_id', $request->batch)->whereDate('created_at', today())->orderByDesc('id')->first();
+        abort_unless($run && (int) $run->status === 0, 409, 'This run is already posted or unavailable.');
+        $plan = DB::table('bc_plan_orders')->where('plan_no', $run->plan_order_no)->first();
+        abort_unless($plan && !in_array($plan->status, ['closed', 'cancelled', 'withdrawn']), 409, 'This plan is no longer available for capture.');
         try {
-            //code...
-            $insert = DB::table('chopping_lines')->insert([
+            DB::transaction(function () use ($request, $run) {
+                $locked = DB::table('choppings')->where('id', $run->id)->lockForUpdate()->first();
+                abort_unless($locked && (int) $locked->status === 0, 409, 'This run is already posted.');
+                DB::table('chopping_lines')->insert([
                         'chopping_id' => $request->batch,
                         'item_code' => $request->product,
                         'weight' => $request->net,
                         'created_at' => now()
                     ]);
+            });
 
             return response()->json([
                 'success' => true,
@@ -512,7 +532,7 @@ class ChoppingController extends Controller
                 'message' =>'Chopping weight inserted successfully!',
             ], 200);
             
-        } catch (\Exception $e) {
+        } catch (\Illuminate\Database\QueryException $e) {
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to insert chopping run item!',
@@ -536,6 +556,7 @@ class ChoppingController extends Controller
                 $this->insertChoppingLines($choppingLines);
 
                 $outputKg = $this->insertOutputItem($request, $chopping_id, $todayStart, $allowanceEnd);
+                DB::table('choppings')->where('chopping_id', $request->complete_run_number)->whereBetween('created_at', [$todayStart, $allowanceEnd])->update(['output_kg' => $outputKg]);
             });
 
             if (CombinedOrders::enabled()) {
@@ -555,6 +576,17 @@ class ChoppingController extends Controller
 
     private function lockChoppingRecord($request, $todayStart, $allowanceEnd)
     {
+        $run = DB::table('choppings')->where('chopping_id', $request->complete_run_number)
+            ->whereBetween('created_at', [$todayStart, $allowanceEnd])->lockForUpdate()->first();
+        if (!$run || (int) $run->status !== 0) {
+            throw new \RuntimeException('This run has already been posted or is unavailable.');
+        }
+        if ($run->plan_order_no) {
+            $plan = DB::table('bc_plan_orders')->where('plan_no', $run->plan_order_no)->first();
+            if (!$plan || in_array($plan->status, ['closed', 'withdrawn', 'cancelled'])) {
+                throw new \RuntimeException('This plan is no longer available for capture.');
+            }
+        }
         DB::table('choppings')
             ->where('chopping_id', $request->complete_run_number)
             ->whereBetween('created_at', [$todayStart, $allowanceEnd])

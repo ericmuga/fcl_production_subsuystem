@@ -5,7 +5,11 @@
 @endsection
 
 @section('content')
+@include('combined._station_stats', ['station' => 'stuffing'])
 @if($order)
+@include('combined._capture_context', ['station' => 'stuffing'])
+@include('combined._meter', ['meterStation' => 'stuffing', 'meterOrder' => $order, 'meterPlan' => $order->plan_no, 'meterLocked' => in_array($order->status, ['closed', 'cancelled'])])
+<fieldset {{ in_array($order->status, ['closed', 'cancelled']) || $order->output_kg > 0 ? 'disabled' : '' }}>
 <div class="card card-primary card-outline">
     <div class="card-header">
         <h3 class="card-title"><strong>Batch {{ $order->batch_no }}</strong> | {{ $order->mass_item }} for {{ $order->item_no }} {{ $order->description }}
@@ -17,11 +21,7 @@
             @csrf
             <div class="row">
                 <div class="col-md-4">
-                    <div class="form-group">
-                        <label for="production_date">Production date</label>
-                        <input type="date" class="form-control" id="production_date" name="production_date" required max="{{ today()->toDateString() }}"
-                            min="{{ today()->subDays(2)->toDateString() }}" value="{{ old('production_date', today()->toDateString()) }}">
-                    </div>
+                    <input type="hidden" name="production_date" value="{{ $filter['workdate'] }}">
                     @include('combined._parts', ['part' => 'shift'])
                     @if($vessels->count())
                     <div class="form-group">
@@ -65,8 +65,11 @@
     </div>
 </div>
 @include('combined._parts', ['part' => 'convert', 'station' => 'stuffing'])
+</fieldset>
 @endif
+@unless($order)
 @include('combined._parts', ['part' => 'orders', 'station' => 'stuffing'])
+@endunless
 @endsection
 
 @section('scripts')

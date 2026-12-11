@@ -5,7 +5,11 @@
 @endsection
 
 @section('content')
+@include('combined._station_stats', ['station' => 'packing'])
 @if($order)
+@include('combined._capture_context', ['station' => 'packing'])
+@include('combined._meter', ['meterStation' => 'packing', 'meterOrder' => $order, 'meterPlan' => $order->plan_no, 'meterLocked' => in_array($order->status, ['closed', 'cancelled'])])
+<fieldset {{ in_array($order->status, ['closed', 'cancelled']) ? 'disabled' : '' }}>
 {{-- Same three cards and fields as the despatch IDT screen; product and batch come from the order. --}}
 <form class="form-prevent-multiple-submits" action="{{ route('combined_output', $order->id) }}" method="post" id="form-output">
     @csrf
@@ -77,8 +81,11 @@
 @endif
 <br>
 @include('combined._parts', ['part' => 'convert', 'station' => 'packing'])
+</fieldset>
 @endif
+@unless($order)
 @include('combined._parts', ['part' => 'orders', 'station' => 'packing'])
+@endunless
 @endsection
 
 @section('scripts')

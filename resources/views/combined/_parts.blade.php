@@ -11,10 +11,12 @@
                     <option value="{{ $a }}" {{ $filter['area'] === $a ? 'selected' : '' }}>{{ $a }}</option>
                 @endforeach
             </select>
-            <label class="mr-3"><input type="checkbox" class="mr-1" name="later" value="1" {{ $filter['later'] ? 'checked' : '' }} onchange="this.form.submit()"> Include later days</label>
-            @if($station === 'packing')
-                <label><input type="checkbox" class="mr-1" name="upcoming" value="1" {{ $filter['upcoming'] ? 'checked' : '' }} onchange="this.form.submit()"> Show batches not stuffed yet</label>
-            @endif
+            <input type="date" name="workdate" value="{{ $filter['workdate'] }}" class="form-control mr-2" aria-label="Workdate" onchange="this.form.submit()">
+            <select name="status" class="form-control" aria-label="Status" onchange="this.form.submit()">
+                @foreach(['all' => 'All statuses', 'planned' => 'Planned', 'in_progress' => 'In progress', 'completed' => 'Completed', 'cancelled' => 'Cancelled'] as $value => $label)
+                <option value="{{ $value }}" {{ $filter['status'] === $value ? 'selected' : '' }}>{{ $label }}</option>
+                @endforeach
+            </select>
         </form>
     </div>
     <div class="card-body table-responsive">
@@ -43,16 +45,13 @@
                         <td class="text-right">{{ $o->input_kg > 0 ? number_format($o->input_kg, 1) : '' }}</td>
                         <td class="text-right">{{ $o->output_kg > 0 ? number_format($o->output_kg, 1) : '' }}</td>
                     @endif
-                    <td>{{ substr($o->production_date, 0, 10) }}</td>
+                    <td>{{ substr($o->plan_date, 0, 10) }}</td>
                     <td>{{ $shifts[$o->shift]['name'] ?? '' }}</td>
                     <td>
-                        @if($station === 'stuffing') {{ $o->status === 'stuffed' ? 'Stuffed, can add more' : 'To stuff' }}
-                        @else {{ $o->status === 'pending' ? 'Not stuffed yet' : ($o->output_kg > 0 ? 'Being packed' : 'Ready to pack') }} @endif
+                        {{ ucfirst(str_replace('_', ' ', \App\Services\Combined\StationState::of($o, $station))) }}
                     </td>
                     <td>
-                        @if($station === 'stuffing' || $o->status === 'stuffed')
-                            <a class="btn btn-xs btn-primary" href="{{ route('combined_' . $station, ['order' => $o->id]) }}">Select</a>
-                        @endif
+                            <a class="btn btn-xs btn-primary" href="{{ route('combined_' . $station, ['order' => $o->id, 'workdate' => $filter['workdate'], 'area' => $filter['area'], 'status' => $filter['status']]) }}">Select</a>
                     </td>
                 </tr>
             @endforeach

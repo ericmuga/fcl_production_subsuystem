@@ -42,24 +42,30 @@ class CombinedOrderController extends Controller
                 DB::raw('(SELECT COUNT(*) FROM combined_order_batches b WHERE b.order_id = o.id) AS batches'));
     }
 
-    /**
-     * A station's own work only: its area and, unless "later" is ticked, what is due by today. Area and "later" are
-     * remembered per station.
-     */
-    private function station(Request $request, string $station, array $statuses)
+    /** One workdate and area, with counters calculated before the operator's status filter. */
+    private function station(Request $request, string $station)
     {
+        $data = $request->validate([
+            'workdate' => 'nullable|date_format:Y-m-d',
+            'status' => 'nullable|in:all,planned,in_progress,completed,cancelled',
+        ]);
         $areas = config('combined.areas');
-        $key = "combined_{$station}";
-        if ($request->has('area')) {
-            session([$key => ['area' => isset($areas[$request->area]) ? $request->area : 'all', 'later' => $request->boolean('later')]]);
+        $filter = [
+            'area' => isset($areas[$request->input('area')]) ? $request->input('area') : 'all',
+            'workdate' => $data['workdate'] ?? today()->toDateString(),
+            'status' => $data['status'] ?? 'all',
+            'areas' => array_keys($areas),
+        ];
+        $query = $this->query(['pending', 'stuffed', 'closed', 'cancelled'])
+            ->whereDate('o.plan_date', $filter['workdate'])
+            ->when($filter['area'] !== 'all', fn($q) => $q->whereIn('r.packed_from', $areas[$filter['area']]));
+        $filter['stats'] = array_fill_keys(['planned', 'in_progress', 'completed', 'cancelled'], 0);
+        foreach ((clone $query)->get() as $row) {
+            $filter['stats'][\App\Services\Combined\StationState::of($row, $station)]++;
         }
-        $filter = session($key, ['area' => 'all', 'later' => false]);
-        $query = $this->query($statuses)
-            ->when($filter['area'] !== 'all', fn($q) => $q->whereIn('r.packed_from', $areas[$filter['area']] ?? []))
-            // A stuffed batch is waiting whatever its date.
-            ->when(!$filter['later'], fn($q) => $q->where(fn($w) => $w->where('o.status', 'stuffed')
-                ->orWhere('o.production_date', '<=', today()->toDateString())));
-        return [$query, $filter + ['areas' => array_keys($areas)]];
+        $state = \App\Services\Combined\StationState::sql($station);
+        $query->when($filter['status'] !== 'all', fn($q) => $q->whereRaw("($state) = ?", [$filter['status']]));
+        return [$query, $filter];
     }
 
     /** Errors meant for the operator go back to the form; a confirmable one lets them repeat the action. */
@@ -79,8 +85,7 @@ class CombinedOrderController extends Controller
     {
         $this->orders->plan();
         $title = 'Stuffing Station';
-        [$query, $filter] = $this->station($request, 'stuffing', ['pending', 'stuffed']);
-        $query->where('o.output_kg', 0);
+        [$query, $filter] = $this->station($request, 'stuffing');
         $filter['total'] = (clone $query)->count();
         $list = $query
             ->orderByRaw("CASE o.status WHEN 'stuffed' THEN 0 ELSE 1 END")
@@ -119,11 +124,11 @@ class CombinedOrderController extends Controller
         $data = $request->validate([
             'gross' => 'required|numeric|gt:0|max:10000',
             'vessel_id' => 'nullable|integer',
-            'production_date' => 'required|date_format:Y-m-d|before_or_equal:today|after_or_equal:-2 days',
+            'production_date' => 'required|date_format:Y-m-d',
             'shift' => 'required|string|max:10',
             'manual_weight' => 'nullable',
         ]);
-        $back = redirect()->route('combined_stuffing', ['order' => $id]);
+        $back = redirect()->route('combined_stuffing', ['order' => $id, 'workdate' => DB::table('combined_orders')->where('id', $id)->value('plan_date')]);
         return $this->attempt(function () use ($data, $request, $id, $back) {
             // The tare comes from the set-up, not from the browser.
             $vessel = !empty($data['vessel_id']) ? PlanWeighingController::vesselsFor('Stuffing')->firstWhere('id', (int) $data['vessel_id']) : null;
@@ -142,7 +147,7 @@ class CombinedOrderController extends Controller
     {
         $data = $request->validate(['item_no' => 'required|string|max:30', 'reason' => 'nullable|string|max:150',
             'station' => 'required|in:stuffing,packing', 'confirmed' => 'nullable|boolean']);
-        $back = redirect()->route('combined_' . $data['station'], ['order' => $id]);
+        $back = redirect()->route('combined_' . $data['station'], ['order' => $id, 'workdate' => DB::table('combined_orders')->where('id', $id)->value('plan_date')]);
         return $this->attempt(function () use ($data, $request, $id, $back) {
             $o = $this->orders->convert($id, $data['item_no'], $data['reason'] ?? null, Auth::id(), $request->boolean('confirmed'));
             Toastr::success("Batch {$o->batch_no} is now {$o->item_no}. " . ($o->plan_no ? "It counts towards BC order {$o->plan_no}."
@@ -155,14 +160,11 @@ class CombinedOrderController extends Controller
     {
         $this->orders->plan();
         $title = 'Packing Station';
-        // Batches ready to pack; the ones still to be stuffed only on request.
-        $upcoming = $request->boolean('upcoming');
-        [$query, $filter] = $this->station($request, 'packing', $upcoming ? ['pending', 'stuffed'] : ['stuffed']);
-        $filter['upcoming'] = $upcoming;
+        [$query, $filter] = $this->station($request, 'packing');
         $filter['total'] = (clone $query)->count();
         $list = $query->orderByRaw("CASE o.status WHEN 'stuffed' THEN 0 ELSE 1 END")
             ->orderBy('o.production_date')->orderBy('o.item_no')->orderBy('o.batch_seq')->limit(self::LIST_LIMIT)->get();
-        $order = $request->filled('order') ? $list->where('status', 'stuffed')->firstWhere('id', (int) $request->order) : null;
+        $order = $request->filled('order') ? $list->firstWhere('id', (int) $request->order) : null;
         $weighings = $order ? $this->weighings($order->id, 'output') : collect();
         $alternatives = $order && (float) $order->output_kg <= 0 ? $this->orders->alternatives($order) : collect();
         $item = $order ? DB::table('items')->where('code', $order->item_no)->first(['qty_per_unit_of_measure', 'unit_count_per_crate', 'description']) : null;
@@ -180,7 +182,7 @@ class CombinedOrderController extends Controller
             'desc' => 'nullable|required_if:for_export,1|string|max:100', 'order_no' => 'nullable|required_if:for_export,1|string|max:50',
             'shift' => 'required|string|max:10', 'last' => 'required|in:0,1', 'confirmed' => 'nullable|boolean',
         ]);
-        $back = redirect()->route('combined_packing', ['order' => $id]);
+        $back = redirect()->route('combined_packing', ['order' => $id, 'workdate' => DB::table('combined_orders')->where('id', $id)->value('plan_date')]);
         return $this->attempt(function () use ($data, $request, $id, $back, $helpers) {
             $code = DB::table('combined_orders')->where('id', $id)->value('item_no');
             $item = DB::table('items')->where('code', $code)->first(['qty_per_unit_of_measure', 'unit_count_per_crate']);
@@ -217,24 +219,23 @@ class CombinedOrderController extends Controller
     public function index(Request $request)
     {
         $this->orders->plan();
-        $title = 'Combined Orders';
-        $from = $request->input('from', today()->toDateString());
-        $to = $request->input('to', today()->addDays(config('combined.days_ahead'))->toDateString());
-        // The same orders seen from one step: its own quantities, shift and state ("todo" / "done").
+        $title = 'Planned Orders';
+        $date = $request->validate(['workdate' => 'nullable|date_format:Y-m-d']);
+        $from = $to = $date['workdate'] ?? today()->toDateString();
+        // The section filter is clearable; the status follows the selected station.
         $step = in_array($request->input('step'), ['stuffing', 'packing'], true) ? $request->input('step') : 'all';
         $status = $request->input('status', 'all');
-        $states = ['stuffing' => ['todo' => ['pending'], 'done' => ['stuffed', 'closed']], 'packing' => ['todo' => ['stuffed'], 'done' => ['closed']]];
-        $statuses = $step !== 'all' ? ($states[$step][$status] ?? array_merge($states[$step]['todo'], $states[$step]['done']))
-            : ($status === 'all' || !in_array($status, ['pending', 'stuffed', 'closed'], true) ? ['pending', 'stuffed', 'closed'] : [$status]);
+        $statuses = ['pending', 'stuffed', 'closed', 'cancelled'];
         $area = isset(config('combined.areas')[$request->input('area')]) ? $request->input('area') : 'all';
         $areas = array_keys(config('combined.areas'));
         $orders = $this->query($statuses)
+            ->when(in_array($status, ['planned', 'in_progress', 'completed', 'cancelled']), fn($q) => $q->whereRaw('('.\App\Services\Combined\StationState::sql($step === 'stuffing' ? 'stuffing' : 'packing').') = ?', [$status]))
             ->when($area !== 'all', fn($q) => $q->whereIn('r.packed_from', config('combined.areas')[$area]))
             ->addSelect(DB::raw("(SELECT MAX(w.shift) FROM combined_order_weighings w WHERE w.order_id = o.id AND w.role = 'input') AS input_shift"),
                 DB::raw("(SELECT MAX(w.shift) FROM combined_order_weighings w WHERE w.order_id = o.id AND w.role = 'output') AS output_shift"))
             ->leftJoin('generated_production_orders AS g', fn($j) => $j->on('g.production_order_no', '=', 'o.order_no')->where('g.line_no', 1000))
             ->addSelect('g.bc_status', 'g.bc_status_message')
-            ->where(fn($q) => $q->whereBetween('o.production_date', [$from, $to])->orWhere('o.status', 'stuffed'))
+            ->whereDate('o.plan_date', $from)
             ->orderBy('o.production_date')->orderBy('o.mass_item')->orderBy('o.batch_seq')->limit(1000)->get();
         $multiple = CombinedOrders::multiple();
         return view('combined.index', $this->shared() + compact('title', 'from', 'to', 'status', 'step', 'area', 'areas', 'orders', 'multiple'));

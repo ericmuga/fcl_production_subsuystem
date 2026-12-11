@@ -4,11 +4,11 @@
 |--------------------------------------------------------------------------
 | Combined production orders (stuffing -> packing as ONE order)
 |--------------------------------------------------------------------------
-| See docs/combined-production-orders.md. Off by default: nothing changes on the floor until COMBINED_ORDERS=true.
+| See docs/combined-production-orders.md. Enabled by default for the planned-order station workflow.
 */
 
 return [
-    'enabled' => (bool) env('COMBINED_ORDERS', false),
+    'enabled' => (bool) env('COMBINED_ORDERS', true),
 
     // Recipe table the combined recipes are built from. Default: the table stuffing orders are generated from today.
     'source_table' => env('COMBINED_RECIPE_SOURCE', env('PRODUCTION_ORDERS_RECIPE_TABLE', env('RECIPE_DATA_TABLE', 'RecipeData'))),

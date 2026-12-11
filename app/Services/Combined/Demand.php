@@ -28,10 +28,11 @@ class Demand
     /**
      * @return array<int, array{section:string,item:string,description:?string,uom:string,location:string,qty:float,for:array<string,float>}>
      */
-    public function plan(string $date, bool $worked = false): array
+    public function plan(string $date, bool $worked = false, ?string $planNo = null): array
     {
         $nos = $worked ? self::workedPlans($date) : [];
-        $plans = DB::table('bc_plan_orders')->whereIn('status', config('combined.demand_statuses'))
+        $plans = DB::table('bc_plan_orders')->when($planNo, fn($q) => $q->where('plan_no', $planNo))
+            ->whereIn('status', array_merge(config('combined.demand_statuses'), $planNo ? ['cancelled', 'withdrawn'] : []))
             ->where(fn($q) => $q->where('plan_date', $date)->orWhereIn('plan_no', $nos ?: ['']))
             ->where(fn($q) => $q->where('item_no', 'like', 'J%')->orWhere('item_no', 'like', 'K%'))
             ->where('planned_qty', '>', 0)->get();

@@ -79,15 +79,15 @@ class ChoppingPlan
     }
 
     /** A run was started on Chopping V2. Never stops the run from starting. */
-    public function started(int $rowId, string $choppingId, string $templateNo): void
+    public function started(int $rowId, string $choppingId, string $templateNo, ?string $workdate = null): void
     {
         try {
-            DB::transaction(function () use ($rowId, $choppingId, $templateNo) {
+            DB::transaction(function () use ($rowId, $choppingId, $templateNo, $workdate) {
                 $mass = DB::table('template_lines')->where('template_no', $templateNo)->where('type', 'Output')->value('item_code');
                 if (!$mass) {
                     return;
                 }
-                $today = today()->toDateString();
+                $today = $workdate ?? today()->toDateString();
                 $link = ['status' => 'started', 'chopping_row_id' => $rowId, 'chopping_id' => $choppingId,
                     'template_no' => $templateNo, 'updated_at' => now()];
                 $next = DB::table('chopping_plan_runs')->where('plan_date', $today)->where('mass_item', $mass)->where('status', 'pending')

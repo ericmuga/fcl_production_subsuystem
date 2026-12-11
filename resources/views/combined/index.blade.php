@@ -5,10 +5,10 @@
 @endsection
 
 @section('content')
+@if($from !== today()->toDateString())<p class="badge badge-warning">{{ $from < today()->toDateString() ? 'Backdated order' : 'Postdated order' }}</p>@endif
 <div class="card"><div class="card-body d-flex flex-wrap align-items-end">
     <form method="get" class="form-inline mr-4">
-        <input type="date" name="from" value="{{ $from }}" class="form-control mr-1" aria-label="From">
-        <input type="date" name="to" value="{{ $to }}" class="form-control mr-1" aria-label="To">
+        <label class="mr-2">Workdate</label><input type="date" name="workdate" value="{{ $from }}" class="form-control mr-1" aria-label="Workdate">
         <select name="step" class="form-control mr-1" aria-label="Section" onchange="this.form.status.value = 'all'; this.form.submit()">
             @foreach(['all' => 'Stuffing and packing', 'stuffing' => 'Stuffing only', 'packing' => 'Packing only'] as $k => $v)
                 <option value="{{ $k }}" {{ $step === $k ? 'selected' : '' }}>{{ $v }}</option>
@@ -21,7 +21,7 @@
             @endforeach
         </select>
         <select name="status" class="form-control mr-1" aria-label="Status">
-            @foreach($step === 'all' ? ['all' => 'All', 'pending' => 'Not stuffed', 'stuffed' => 'Stuffed', 'closed' => 'Closed'] : ['all' => 'To do and done', 'todo' => 'To do', 'done' => 'Done'] as $k => $v)
+            @foreach(['all' => 'All statuses', 'planned' => 'Planned', 'in_progress' => 'In progress', 'completed' => 'Completed', 'cancelled' => 'Cancelled'] as $k => $v)
                 <option value="{{ $k }}" {{ $status === $k ? 'selected' : '' }}>{{ $v }}</option>
             @endforeach
         </select>
@@ -63,9 +63,9 @@
                 @foreach($orders as $o)
                     <tr>
                         <td><input type="checkbox" class="tick" value="{{ $o->id }}" aria-label="Tick {{ $o->order_no }}"></td>
-                        <td><a href="#" class="lines" data-url="{{ route('combined_lines', $o->id) }}">{{ $o->order_no }}</a></td>
+                        <td><a href="#" class="lines" data-url="{{ route('combined_lines', $o->id) }}">{{ $o->order_no }}</a> <a class="btn btn-xs btn-primary" href="{{ route('combined_'.($step === 'stuffing' ? 'stuffing' : 'packing'), ['order' => $o->id, 'workdate' => $from]) }}">Capture</a></td>
                         <td>{{ $o->batch_no }}</td>
-                        <td>{{ substr($o->production_date, 0, 10) }}</td>
+                        <td>{{ substr($o->plan_date, 0, 10) }}</td>
                         <td>{{ $o->item_no }} {{ $o->description }}@if($o->note)<br><small class="text-muted">{{ $o->note }}</small>@endif</td>
                         @if($step !== 'packing')<td>{{ $o->mass_item }}</td>@endif
                         <td>{{ $o->plan_no ?: 'none' }}</td>

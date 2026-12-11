@@ -1,8 +1,29 @@
 @extends('layouts.spices_master')
 
 @section('content')
+@include('chopping._stats')
+@foreach($errors->all() as $error)<div class="alert alert-danger">{{ $error }}</div>@endforeach
+<p><a href="{{ route('chopping_orders', ['workdate' => $workdate, 'derive' => (int) $derive]) }}">Back to planned orders — Chopping</a></p>
+<div class="alert alert-info">Plan {{ $selectedPlan->plan_no }} | {{ $selectedPlan->item_no }} | Planned {{ number_format($selectedPlan->quantity, 3) }} kg | Workdate {{ $workdate }}
+@if($workdate !== today()->toDateString())<span class="badge badge-warning">{{ $workdate < today()->toDateString() ? 'Backdated order' : 'Postdated order' }}</span>@endif</div>
+@foreach($meterRuns as $meterRun)
+<strong>Run {{ $meterRun->chopping_id }}</strong> <a href="{{ route('chopping_lines', $meterRun->chopping_id) }}">View captured lines</a>
+@include('combined._meter', ['meterStation' => 'chopping', 'meterOrder' => $meterRun, 'meterPlan' => $selectedPlan->plan_no, 'meterLocked' => (int) $meterRun->status !== 0 || in_array($selectedPlan->state, ['completed', 'cancelled'])])
+@endforeach
+@if(in_array($selectedPlan->state, ['planned', 'in_progress']))
+@foreach($unlinkedRuns as $legacy)
+<form class="mb-2" method="post" action="{{ route('chopping_attach_plan', $legacy->id) }}">
+@csrf
+<input type="hidden" name="plan" value="{{ $selectedPlan->plan_no }}"><input type="hidden" name="template" value="{{ $selectedPlan->template }}">
+<input type="hidden" name="workdate" value="{{ $workdate }}"><input type="hidden" name="derive" value="{{ (int) $derive }}">
+<button class="btn btn-outline-primary">Attach existing open run {{ $legacy->chopping_id }} to this plan</button>
+</form>
+@endforeach
+@endif
+<fieldset {{ in_array($selectedPlan->state, ['completed', 'cancelled']) ? 'disabled' : '' }}>
+
 <div class="row">
-<div class="{{ $combined ? 'col-xl-7' : 'col-12' }}">
+<div class="col-12">
 <div class="container-fluid">
     <div class="div">
         <form id="form-chopping-weigh" class="form-prevent-multiple-submits" action="" method="post">
@@ -15,9 +36,9 @@
                             <div class="col-sm-9">
                                 <select class="form-control select2" name="template_no" id="template_no" required>
                                     <option value="">Select template</option>
-                                    @foreach($templates as $tm)
+                                    @foreach($templates->where('template_no', $selectedPlan->template) as $tm)
                                         <option
-                                            value="{{ $tm->template_no.'-'.$tm->template_output }}">
+                                            selected value="{{ $tm->template_no.'-'.$tm->template_output }}">
                                             {{ $tm->template_no.'-'.$tm->template_name }}
                                         </option>
                                     @endforeach
@@ -194,11 +215,7 @@
 </div>
 
 </div>
-@if($combined)
-<div class="col-xl-5">
-    @include('combined._demand', ['date' => today()->toDateString(), 'chopping' => true])
-</div>
-@endif
+
 </div>
 
 <!-- Modal -->
@@ -250,74 +267,8 @@
     </div>
 </div>
 
-<hr>
-<div class="div">
-    <button class="btn btn-primary " data-toggle="collapse" data-target="#toggle_collapse"><i class="fa fa-plus"></i>
-        Entries
-    </button>
-</div>
 
-<div id="toggle_collapse" class="collapse">
-    <hr>
-    <div class="card">
-        <div class="card-header">
-            <h3 class="card-title"> Closed Chopping Runs Registry | <span id="subtext-h1-title"><small> showing
-                        <strong>{{ $filter?? 'todays' }}</strong>
-                        entries
-                        ordered by
-                        latest</small> </span></h3>
-        </div>
-        <!-- /.card-header -->
-        <div class="card-body">
-            <div class="table-responsive">
-                <table id="example1" class="table table-striped table-bordered table-hover" width="100%">
-                    <thead>
-                        <tr>
-                            <th>#</th>
-                            <th>Run No</th>
-                            <th>Template Name</th>
-                            <th>Created By</th>
-                            <th>Created Time</th>
-                            <th>Closed By</th>
-                            <th>Closed Time</th>
-                        </tr>
-                    </thead>
-                    <tfoot>
-                        <tr>
-                            <th>#</th>
-                            <th>Run No</th>
-                            <th>Template Name</th>
-                            <th>Created By</th>
-                            <th>Created Time</th>
-                            <th>Closed By</th>
-                            <th>Closed Time</th>
-                        </tr>
-                        </tr>
-                    </tfoot>
-                    <tbody>
-                        @foreach($choppings as $data)
-                            <tr>
-                                <td>{{ $loop->iteration }}</td>
-                                <td><a href="{{ route('chopping_lines', $data->chopping_id) }}">{{ $data->chopping_id }}</a>
-                                </td>
-                                <td>{{ $data->template_name }}</td>
-                                <td>{{ $data->creator_username }}</td>
-                                <td>{{ $helpers->amPmDate($data->created_at) }}</td>
-                                <td>{{ $data->closer_username}}</td>
-                                <td>{{ $helpers->amPmDate($data->updated_at) }}</td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        </div>
-        <!-- /.card-body -->
-    </div>
-    <!-- /.card -->
-    <!-- /.col -->
-</div>
-<!-- slicing ouput data show -->
-
+</fieldset>
 @endsection
 
 @section('scripts')
@@ -410,6 +361,7 @@
             saveWeighLines(product, batchNo, reading, net, saveBtn);
         });
 
+        setTimeout(() => $('#template_no').trigger('change'), 0);
         $('#template_no').change(function () {
             const templateNo = $(this).val();
             const truncatedTemplateNo = templateNo.split('-')[0]
@@ -601,7 +553,7 @@
 
         axios.get('/v2/chopping/fetch-products', {
                 params: {
-                    template_no: templateNo
+                    template_no: templateNo, plan: @json($selectedPlan->plan_no)
                 }
             })
             .then(response => {
@@ -635,7 +587,7 @@
 
         axios.get('/v2/chopping/fetch-open-runs', {
                 params: {
-                    template_no: templateNo
+                    template_no: templateNo, plan: @json($selectedPlan->plan_no)
                 }
             })
             .then(response => {
@@ -657,9 +609,10 @@
                     });
 
                     // Set the newly created chopping as selected
-                    const selectedChoppingNo = response.data.selectedChoppingNo;
+                    const selectedChoppingNo = response.data.selectedChoppingNo || (runs.length ? runs[runs.length - 1].chopping_id : '');
                     if (selectedChoppingNo) {
                         selectElement.value = selectedChoppingNo;
+                        $('#chopping_no').trigger('change');
                     }
 
                     // Load template products
@@ -706,7 +659,10 @@
         const truncatedTemplateNo = templateNo.split('-')[0];
 
         return axios.post('/v2/chopping/make/run', {
-                template_no: truncatedTemplateNo
+                template_no: truncatedTemplateNo,
+                plan: @json($selectedPlan->plan_no),
+                workdate: @json($workdate),
+                derive: @json((int) $derive)
             })
             .then(response => {
                 // console.log(response);
@@ -722,7 +678,7 @@
                 option.textContent = selectedChoppingNo;
                 option.selected = true;
                 selectElement.appendChild(option);
-                window.loadDemand && window.loadDemand();
+                window.location.reload();
             })
             .catch(error => {
                 console.error(error);
