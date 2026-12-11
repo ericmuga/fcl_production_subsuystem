@@ -137,7 +137,7 @@ class CombinedOrderController extends Controller
             'gross' => 'required|numeric|gt:0|max:10000',
             'vessel_id' => 'nullable|integer',
             'production_date' => 'required|date_format:Y-m-d',
-            'shift' => 'required|string|max:10',
+            'shift' => 'nullable|in:'.implode(',', array_keys(config('combined.shifts'))),
             'manual_weight' => 'nullable',
         ]);
         $back = redirect()->route('combined_stuffing', ['order' => $id, 'workdate' => DB::table('combined_orders')->where('id', $id)->value('plan_date')]);
@@ -149,7 +149,7 @@ class CombinedOrderController extends Controller
             if ($net <= 0) {
                 throw new CombinedOrderException("Net weight is {$net} kg: the reading must be more than the vessel ({$tare} kg).");
             }
-            $o = $this->orders->recordInput($id, $net, Carbon::parse($data['production_date']), $data['shift'], Auth::id(), $request->has('manual_weight'));
+            $o = $this->orders->recordInput($id, $net, Carbon::parse($data['production_date']), $data['shift'] ?? null, Auth::id(), $request->has('manual_weight'));
             Toastr::success("Batch {$o->batch_no}: {$net} kg of {$o->mass_item} saved.", 'Stuffing');
             return $back;
         }, $back);
@@ -201,7 +201,7 @@ class CombinedOrderController extends Controller
             'total_crates' => 'required|integer|min:1', 'full_crates' => 'required|integer|min:0|lte:total_crates',
             'incomplete_pieces' => 'nullable|integer|min:0', 'unit_crate_count' => 'nullable|integer|min:1',
             'desc' => 'nullable|required_if:for_export,1|string|max:100', 'order_no' => 'nullable|required_if:for_export,1|string|max:50',
-            'shift' => 'required|string|max:10', 'last' => 'required|in:0,1', 'confirmed' => 'nullable|boolean',
+            'shift' => 'nullable|in:'.implode(',', array_keys(config('combined.shifts'))), 'last' => 'required|in:0,1', 'confirmed' => 'nullable|boolean',
         ]);
         $back = redirect()->route('combined_packing', ['order' => $id, 'workdate' => DB::table('combined_orders')->where('id', $id)->value('plan_date')]);
         return $this->attempt(function () use ($data, $request, $id, $back, $helpers) {
@@ -224,7 +224,7 @@ class CombinedOrderController extends Controller
                 'total_crates' => $data['total_crates'], 'full_crates' => $full, 'incomplete_crate_pieces' => $loose,
                 'total_pieces' => $pieces, 'total_weight' => round($pieces * (float) $item->qty_per_unit_of_measure, 2),
                 'transfer_type' => $data['for_export'], 'description' => $data['desc'] ?? null, 'order_no' => $data['order_no'] ?? null,
-            ], $data['last'] === '1', $data['shift'], Auth::id(), $request->boolean('confirmed'));
+            ], $data['last'] === '1', $data['shift'] ?? null, Auth::id(), $request->boolean('confirmed'));
             if ($o->status !== 'closed') {
                 Toastr::success("Batch {$o->batch_no}: transfer saved, " . number_format($o->output_kg, 2) . ' kg so far. The order stays open.', 'Packing');
                 return $back;

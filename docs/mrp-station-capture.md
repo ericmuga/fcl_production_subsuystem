@@ -27,6 +27,10 @@ On Chopping, “Generate chopping orders from stuffing” creates linked choppin
 
 Optional machine readings are saved separately on each capture window. Choices are read from machine-centre operations on the BC production-order routing. Machine, starting and ending values are stored only in `station_meter_readings`; these fields are not added to any BC posting payload. A starting value must match the preceding captured ending value for that machine; choosing a machine suggests it. A later order protects the ending value it already uses. Machines are optional: unavailable routing access leaves normal weighing available. Save readings before closing the order or run.
 
+Shift selection is optional on stuffing, the planned sausage IDT form and chopping. Day and Night come from `combined.shifts`; “Not specified” leaves the field empty. Transfer entries retain their selected shift in `idt_transfers.shift`, and chopping runs in `choppings.shift`. Existing combined weighing records retain the capture shift too.
+
+Plan statistics and weighed-entry lists use collapsed accordion panels. Workdate and incoming-batch selection remain visible. Capture cards stack on phone/tablet widths, and navigation collapses before its contents overflow. Opening an entry panel recalculates table widths. Responsive browser checks cover packing, stuffing and chopping at 320, 390, 768 and 1280 pixels, with panels both collapsed and expanded.
+
 Validation uses isolated SQLite fixtures and never connects to live WMS or BC:
 
 ```sh

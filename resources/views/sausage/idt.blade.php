@@ -19,6 +19,7 @@
 @endsection
 
 @section('content')
+<div class="mrp-capture">
 @if($packingContext ?? null) @include('sausage._planned_packing') @endif
 <div id="toggle_collapse" class="collapse {{ ($packingContext ?? null) ? 'show' : '' }}">
 <fieldset {{ ($packingContext ?? null) && ($packingContext['plan']->status !== 'open' || $packingContext['chosen']->isEmpty() || $packingContext['chosen']->contains(fn($o) => in_array($o->status, ['completed', 'cancelled', 'planned']))) ? 'disabled' : '' }}>
@@ -26,6 +27,7 @@
         method="post">
         @csrf
         @if($packingContext ?? null)
+        @include('combined._optional_shift')
         <input type="hidden" name="plan_no" value="{{ $packingContext['plan']->plan_no }}">
         @foreach($packingContext['selected'] as $incomingKey)<input type="hidden" name="incoming[]" value="{{ $incomingKey }}">@endforeach
         @endif
@@ -222,6 +224,8 @@
     </div>
 </div><br>
 
+@component('combined._stats_accordion', ['statsId' => 'idt-weighed-entries', 'statsTitle' => 'Weighed entries ('.$transfer_lines->count().')'])
+
 <div class="row">
     <div class="col-md-12">
         <div class="card">
@@ -313,6 +317,7 @@
         <!-- /.col -->
     </div>
 </div>
+@endcomponent
 <!-- slicing ouput data show -->
 
 <!-- Edit Modal -->
@@ -416,6 +421,7 @@
     </div>
 </div>
 <!--End Edit scale1 modal-->
+</div>
 @endsection
 
 @section('scripts')

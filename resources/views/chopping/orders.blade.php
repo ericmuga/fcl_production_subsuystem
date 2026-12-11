@@ -1,5 +1,6 @@
 @extends('layouts.spices_master')
 @section('content')
+<div class="mrp-capture">
 <h3>Chopping — planned orders</h3>
 <form method="get" class="form-inline mb-3">
 <label class="mr-2">Workdate</label><input class="form-control mr-2" type="date" name="workdate" value="{{ $workdate }}" required>
@@ -16,4 +17,5 @@
 </td></tr>@endforeach
 </tbody></table>
 <a href="{{ route('planned_orders', ['pp_from' => $workdate, 'pp_to' => $workdate]) }}">All planned orders — clear section filter</a>
+</div>
 @endsection

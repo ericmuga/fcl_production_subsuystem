@@ -95,9 +95,9 @@ class UpstreamOrders
     }
 
     /** A single scale weighing can cover any selected compatible batches. */
-    public function weigh(array $ids, float $kg, int $user): void
+    public function weigh(array $ids, float $kg, int $user, ?string $shift = null): void
     {
-        DB::transaction(function () use ($ids, $kg, $user) {
+        DB::transaction(function () use ($ids, $kg, $user, $shift) {
             $orders = DB::table('upstream_orders')->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get();
             abort_unless($kg > 0 && $orders->count() === count(array_unique($ids)) && $orders->isNotEmpty(), 422);
             abort_unless($orders->every(fn($o) => $o->process === 'Stuffing' && in_array($o->status, ['planned', 'in_progress']) && (float) $o->output_kg === 0.0)
@@ -112,7 +112,7 @@ class UpstreamOrders
                 $allocated += $share;
                 DB::table('idt_transfers')->insert(['product_code' => $o->input_item, 'output_item' => $o->item_no, 'batch_no' => $o->batch_no,
                     'total_weight' => $share, 'receiver_total_weight' => $share, 'user_id' => $user, 'received_by' => $user,
-                    'location_code' => '', 'transfer_from' => '', 'transfer_type' => 0, 'created_at' => now()]);
+                    'location_code' => '', 'transfer_from' => '', 'transfer_type' => 0, 'shift' => $shift, 'created_at' => now()]);
                 DB::table('upstream_orders')->where('id', $o->id)->update(['input_kg' => round($o->input_kg + $share, 5), 'status' => 'in_progress', 'updated_at' => now()]);
                 DB::table('bc_plan_batches')->whereIn('batch_code', json_decode($o->batch_codes, true))->where('wms_status', 'pending')
                     ->update(['wms_status' => 'in_progress', 'wms_order_no' => 'UP'.$o->id, 'updated_at' => now()]);

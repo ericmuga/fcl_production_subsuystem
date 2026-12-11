@@ -73,7 +73,7 @@ class PackingTransferCapture
                 'transfer_from' => '2055', 'location_code' => $location, 'chiller_code' => $data['chiller_code'],
                 'total_crates' => $data['total_crates'], 'full_crates' => $data['full_crates'], 'incomplete_crate_pieces' => $loose,
                 'total_pieces' => $pieces, 'total_weight' => $kg, 'transfer_type' => $data['for_export'], 'user_id' => $user,
-                'description' => $data['desc'] ?? null, 'order_no' => $data['order_no'] ?? null, 'created_at' => now(), 'updated_at' => now(),
+                'description' => $data['desc'] ?? null, 'order_no' => $data['order_no'] ?? null, 'shift' => $data['shift'] ?? null, 'created_at' => now(), 'updated_at' => now(),
             ]);
             $last = empty($data['more_transfers']);
             $combined = null;
@@ -85,7 +85,7 @@ class PackingTransferCapture
                 DB::table('packing_plan_transfers')->insert(['transfer_id' => $transfer, 'plan_no' => $plan->plan_no, 'incoming_kind' => $o->kind,
                     'incoming_id' => $o->id, 'batch_codes' => json_encode($o->batch_codes), 'quantity_kg' => $share, 'created_at' => now(), 'updated_at' => now()]);
                 if ($o->kind === 'combined') {
-                    $combined = app(CombinedOrders::class)->linkOutput($o->id, $transfer, $last, CombinedOrders::currentShift(), $user);
+                    $combined = app(CombinedOrders::class)->linkOutput($o->id, $transfer, $last, $data['shift'] ?? null, $user);
                 } else {
                     DB::table('upstream_orders')->where('id', $o->id)->update(['output_kg' => round($o->output_kg + $share, 5), 'status' => $last ? 'completed' : 'in_progress', 'updated_at' => now()]);
                     DB::table('bc_plan_batches')->whereIn('batch_code', $o->batch_codes)->update(['wms_status' => $last ? 'completed' : 'in_progress', 'updated_at' => now()]);

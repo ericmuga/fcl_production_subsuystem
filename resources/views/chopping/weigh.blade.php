@@ -1,6 +1,7 @@
 @extends('layouts.spices_master')
 
 @section('content')
+<div class="mrp-capture">
 @include('chopping._stats')
 @foreach($errors->all() as $error)<div class="alert alert-danger">{{ $error }}</div>@endforeach
 <p><a href="{{ route('chopping_orders', ['workdate' => $workdate, 'derive' => (int) $derive]) }}">Back to planned orders — Chopping</a></p>
@@ -29,6 +30,7 @@
     <div class="div">
         <form id="form-chopping-weigh" class="form-prevent-multiple-submits" action="" method="post">
             @csrf
+            @include('combined._optional_shift')
             <div class="card-group">
                 <div class="card">
                     <div class="card-body text-center">
@@ -270,6 +272,12 @@
 
 
 </fieldset>
+@component('combined._stats_accordion', ['statsId' => 'chopping-weighed-entries', 'statsTitle' => 'Weighed entries / runs ('.$meterRuns->count().')'])
+<div class="table-responsive"><table class="table table-sm"><thead><tr><th>Run</th><th>Output kg</th><th>Shift</th><th>Status</th></tr></thead><tbody>
+@foreach($meterRuns as $entry)<tr><td><a href="{{ route('chopping_lines', $entry->chopping_id) }}">{{ $entry->chopping_id }} — View weighed lines</a></td><td>{{ number_format($entry->output_kg ?? 0, 3) }}</td><td>{{ $entry->shift ?: 'Not specified' }}</td><td>{{ (int) $entry->status === 0 ? 'In progress' : 'Completed' }}</td></tr>@endforeach
+</tbody></table></div>
+@endcomponent
+</div>
 @endsection
 
 @section('scripts')
@@ -665,6 +673,7 @@
                 workdate: @json($workdate),
                 derive: @json((int) $derive),
                 upstream: @json($selectedPlan->upstream_order_id ?? null)
+                ,shift: document.getElementById('capture_shift').value || null
             })
             .then(response => {
                 // console.log(response);

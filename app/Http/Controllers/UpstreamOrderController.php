@@ -33,15 +33,18 @@ class UpstreamOrderController extends Controller
         $selected = $list->whereIn('id', $ids)->values();
         $stats = $list->countBy('status');
         $scale = DB::table('scale_configs')->where('section', 'stuffing')->first();
-        return view('combined.upstream_stuffing', compact('list', 'selected', 'workdate', 'stats', 'scale') + ['title' => 'Planned Stuffing Capture']);
+        $weighedEntries = DB::table('idt_transfers')->whereIn('batch_no', $selected->pluck('batch_no'))
+            ->where('transfer_from', '')->orderByDesc('id')->get();
+        return view('combined.upstream_stuffing', compact('list', 'selected', 'workdate', 'stats', 'scale', 'weighedEntries') + ['title' => 'Planned Stuffing Capture']);
     }
 
     public function weigh(Request $request, UpstreamOrders $orders)
     {
         $data = $request->validate(['orders' => 'required|array|min:1|max:10', 'orders.*' => 'required|integer|distinct',
-            'gross' => 'required|numeric|gt:0', 'workdate' => 'required|date_format:Y-m-d']);
+            'gross' => 'required|numeric|gt:0', 'workdate' => 'required|date_format:Y-m-d',
+            'shift' => 'nullable|in:'.implode(',', array_keys(config('combined.shifts')))]);
         $tare = (float) (DB::table('scale_configs')->where('section', 'stuffing')->value('tareweight') ?? 40);
-        $orders->weigh($data['orders'], round($data['gross'] - $tare, 5), $request->user()->id);
+        $orders->weigh($data['orders'], round($data['gross'] - $tare, 5), $request->user()->id, $data['shift'] ?? null);
         return redirect()->route('upstream_stuffing', ['workdate' => $data['workdate'], 'orders' => $data['orders']])->with('upstream_message', 'Stuffing weighing saved for the selected planned batches.');
     }
 }

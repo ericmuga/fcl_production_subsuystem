@@ -409,6 +409,7 @@ class ChoppingController extends Controller
             'plan' => 'required|string|max:50',
             'workdate' => 'required|date_format:Y-m-d',
             'template_no' => 'required|string|max:50',
+            'shift' => 'nullable|in:'.implode(',', array_keys(config('combined.shifts'))),
         ]);
 
         $choice = (new \App\Services\Combined\ChoppingOrders())->choices($request->workdate, $request->boolean('derive'))
@@ -442,6 +443,7 @@ class ChoppingController extends Controller
                     'chopping_id' => $choppingId,
                     'plan_order_no' => $request->plan,
                     'upstream_order_id' => $choice->upstream_order_id ?? null,
+                    'shift' => $request->input('shift'),
                     'workdate' => $request->workdate,
                     'created_at' => now(),
                     'updated_at' => now(),

@@ -329,6 +329,7 @@ class SausageController extends Controller
                 'incomplete_pieces' => 'nullable|integer|min:0', 'unit_crate_count' => 'nullable|integer|min:1',
                 'desc' => 'nullable|required_if:for_export,1|string|max:100', 'order_no' => 'nullable|required_if:for_export,1|string|max:50',
                 'more_transfers' => 'nullable|boolean',
+                'shift' => 'nullable|in:'.implode(',', array_keys(config('combined.shifts'))),
             ]);
             $result = (new \App\Services\Combined\PackingTransferCapture())->save($data, Auth::id());
             if ($result['combined'] && $result['combined']->status === 'closed') {

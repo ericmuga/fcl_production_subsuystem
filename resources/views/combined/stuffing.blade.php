@@ -5,6 +5,7 @@
 @endsection
 
 @section('content')
+<div class="mrp-capture">
 @include('combined._station_stats', ['station' => 'stuffing'])
 @include('combined._upstream_generation', ['generationProcess' => 'stuffing', 'generationDate' => $filter['workdate']])
 @if($order)
@@ -61,17 +62,22 @@
         <p class="mb-0">Planned {{ number_format($order->planned_kg, 1) }} kg packed,
             about {{ $order->batch_size > 0 ? number_format($order->planned_kg * $order->mass_qty / $order->batch_size, 1) : '-' }} kg of mass.
             <strong>Stuffed so far {{ number_format($order->input_kg, 2) }} kg.</strong>
-            @foreach($weighings as $w) <span class="badge badge-secondary">{{ number_format($w->kg, 2) }} kg {{ $w->username }}</span> @endforeach
         </p>
     </div>
 </div>
 @include('combined._parts', ['part' => 'convert', 'station' => 'stuffing'])
 </fieldset>
+@if($weighings->isNotEmpty())
+@component('combined._stats_accordion', ['statsId' => 'stuffing-weighed-entries', 'statsTitle' => 'Weighed entries ('.$weighings->count().')'])
+@foreach($weighings as $w)<p>{{ number_format($w->kg, 2) }} kg — {{ $w->username }} — {{ $w->shift ?: 'No shift' }}</p>@endforeach
+@endcomponent
+@endif
 @endif
 @unless($order)
 @include('combined._parts', ['part' => 'orders', 'station' => 'stuffing'])
 @include('combined._upstream_stuffing_list')
 @endunless
+</div>
 @endsection
 
 @section('scripts')

@@ -5,6 +5,7 @@
 @endsection
 
 @section('content')
+<div class="mrp-capture">
 @include('combined._station_stats', ['station' => 'packing'])
 @if($order)
 @include('combined._capture_context', ['station' => 'packing'])
@@ -74,19 +75,20 @@
         </div></div>
     </div>
 </form>
-@if($weighings->count())
-<p class="mt-2">Transfers so far:
-    @foreach($weighings as $w) <span class="badge badge-secondary">IDT {{ $w->idt_transfer_id }}: {{ number_format($w->kg, 2) }} kg to {{ $w->location_code }}, {{ $w->username }}</span> @endforeach
-</p>
-@endif
 <br>
 @include('combined._parts', ['part' => 'convert', 'station' => 'packing'])
 </fieldset>
+@if($weighings->isNotEmpty())
+@component('combined._stats_accordion', ['statsId' => 'packing-weighed-entries', 'statsTitle' => 'Weighed entries ('.$weighings->count().')'])
+@foreach($weighings as $w)<p>IDT {{ $w->idt_transfer_id }}: {{ number_format($w->kg, 2) }} kg to {{ $w->location_code }} — {{ $w->username }} — {{ $w->shift ?: 'No shift' }}</p>@endforeach
+@endcomponent
+@endif
 @endif
 @unless($order)
 @include('combined._parts', ['part' => 'orders', 'station' => 'packing'])
 @include('combined._packing_plans')
 @endunless
+</div>
 @endsection
 
 @section('scripts')

@@ -87,6 +87,7 @@ class MrpStationCaptureTest extends TestCase
             foreach (['total_crates', 'full_crates', 'incomplete_crate_pieces', 'total_pieces', 'transfer_type', 'user_id', 'received_by'] as $c) { $t->integer($c)->nullable(); }
             $t->timestamps();
         });
+        (require base_path('database/migrations/2026_12_11_140000_add_optional_capture_shifts.php'))->up();
     }
 
     private function plan(string $no, string $process = 'Chopping', string $date = '2026-12-11', string $status = 'open'): void
@@ -260,6 +261,7 @@ class MrpStationCaptureTest extends TestCase
         $this->assertStringContainsString('Cancelled', $html);
         $this->assertStringContainsString('plan: "TEST"', $html);
         $this->assertStringNotContainsString('Closed Chopping Runs Registry', $html);
+        if (getenv('MRP_CHOPPING_HTML')) { file_put_contents(getenv('MRP_CHOPPING_HTML'), $html); }
     }
 
     public function test_pushed_packing_plan_is_visible_when_its_combined_recipe_is_excluded(): void
@@ -393,5 +395,36 @@ class MrpStationCaptureTest extends TestCase
         $this->assertStringContainsString('Machine readings (optional)', $html);
         $this->assertStringContainsString('PACK-1', $html);
         $this->assertStringContainsString('PACK-2', $html);
+        $dom = new \DOMDocument();
+        @$dom->loadHTML($html);
+        $this->assertFalse($dom->getElementById('capture_shift')->hasAttribute('required'));
+        $this->assertSame('collapse', $dom->getElementById('packing-plan-statistics')->getAttribute('class'));
+        $this->assertSame('collapse', $dom->getElementById('idt-weighed-entries')->getAttribute('class'));
+        if (getenv('MRP_CAPTURE_HTML')) { file_put_contents(getenv('MRP_CAPTURE_HTML'), $html); }
+    }
+
+    public function test_optional_shifts_are_saved_per_stuffing_and_packing_entry(): void
+    {
+        $rows = $this->upstreamFixture(1);
+        (new \App\Services\Combined\UpstreamOrders())->weigh([$rows->first()->id], 80, 7, 'DAY');
+        $this->assertSame('DAY', DB::table('idt_transfers')->value('shift'));
+        $data = $this->plannedTransfer(['local:'.$rows->first()->id], 8) + ['shift' => 'NIGHT'];
+        $result = (new \App\Services\Combined\PackingTransferCapture())->save($data, 7);
+        $this->assertSame('NIGHT', DB::table('idt_transfers')->where('id', $result['transfer_id'])->value('shift'));
+    }
+
+    public function test_stuffing_capture_has_optional_shift_and_collapsed_weighed_entries(): void
+    {
+        $list = $this->upstreamFixture(2);
+        $this->actingAs(new \App\Models\User(['id' => 7, 'username' => 'station-test']));
+        $html = view('combined.upstream_stuffing', ['list' => $list, 'selected' => $list, 'workdate' => '2026-12-14',
+            'stats' => $list->countBy('status'), 'scale' => (object) ['tareweight' => 40], 'weighedEntries' => collect(),
+            'title' => 'Stuffing capture', 'errors' => new \Illuminate\Support\ViewErrorBag()])->render();
+        $dom = new \DOMDocument();
+        @$dom->loadHTML($html);
+        $this->assertFalse($dom->getElementById('capture_shift')->hasAttribute('required'));
+        $this->assertSame('collapse', $dom->getElementById('upstream-weighed-entries')->getAttribute('class'));
+        $this->assertSame('collapse', $dom->getElementById('upstream-stuffing-statistics')->getAttribute('class'));
+        if (getenv('MRP_STUFFING_HTML')) { file_put_contents(getenv('MRP_STUFFING_HTML'), $html); }
     }
 }

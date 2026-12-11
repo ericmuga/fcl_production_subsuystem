@@ -3,8 +3,12 @@
 <h4>Plan {{ $pc['plan']->plan_no }} — {{ $pc['plan']->item_no }} {{ $pc['plan']->description }}</h4>
 <p>Workdate {{ substr($pc['plan']->plan_date, 0, 10) }} | Planned {{ number_format($pc['plan']->planned_qty, 3) }} {{ $pc['plan']->uom }}
 @if(substr($pc['plan']->plan_date, 0, 10) !== today()->toDateString())<span class="badge badge-warning">{{ substr($pc['plan']->plan_date, 0, 10) < today()->toDateString() ? 'Backdated order' : 'Postdated order' }}</span>@endif</p>
+@component('combined._stats_accordion', ['statsId' => 'packing-plan-statistics'])
+<div class="d-flex flex-wrap">
 @foreach(['planned' => 'Planned', 'in_progress' => 'In progress', 'completed' => 'Completed', 'cancelled' => 'Cancelled'] as $s => $label)
 <a class="btn btn-outline-primary mr-2" href="{{ route('combined_packing', ['workdate' => substr($pc['plan']->plan_date, 0, 10), 'status' => $s]) }}">{{ $label }} {{ $pc['stats'][$s] }}</a>@endforeach
+</div>
+@endcomponent
 <p class="mt-2"><a href="{{ route('combined_orders', ['workdate' => substr($pc['plan']->plan_date, 0, 10), 'step' => 'packing']) }}">Back to planned orders — Packing</a></p>
 @if(session('packing_saved'))<div class="alert alert-success">{{ session('packing_saved') }}</div>@endif
 @foreach($errors->all() as $error)<div class="alert alert-danger">{{ $error }}</div>@endforeach

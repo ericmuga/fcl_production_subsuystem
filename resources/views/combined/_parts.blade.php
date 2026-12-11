@@ -60,14 +60,7 @@
     </div>
 </div>
 @elseif($part === 'shift')
-<div class="form-group">
-    <label for="shift">Shift</label>
-    <select class="form-control" id="shift" name="shift" required>
-        @foreach($shifts as $code => $s)
-            <option value="{{ $code }}" {{ old('shift', $currentShift) === $code ? 'selected' : '' }}>{{ $s['name'] }} ({{ $s['from'] }}-{{ $s['to'] }})</option>
-        @endforeach
-    </select>
-</div>
+@include('combined._optional_shift')
 @elseif($part === 'convert' && $alternatives->count())
 <div class="card">
     <div class="card-header"><h3 class="card-title">Make another product from {{ $order->mass_item }}</h3></div>
