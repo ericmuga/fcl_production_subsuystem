@@ -13,11 +13,19 @@
 @endsection
 
 @section('content')
+<div class="mrp-capture">
+@include('sausage._chopped_mass_receipts')
 
-<div class="row col-md-12 card m-2">
+<div class="card mb-3">
     <div class="card-body">
-        <form id="form-chopping-receipts" class="form-prevent-multiple-submits" method="POST" action="{{ route('save_stuffing_weights') }}" onsubmit="saveChoppingReceipt()">
+        <fieldset {{ $receiptContext && ($receiptContext['source']->plan_status !== 'open' || $receiptContext['selected']->isEmpty() || $receiptContext['source']->available_kg <= 0 || $receiptContext['selected']->contains(fn($o) => in_array($o->status, ['completed', 'cancelled']))) ? 'disabled' : '' }}>
+        <form id="form-chopping-receipts" class="form-prevent-multiple-submits" method="POST" action="{{ route('save_stuffing_weights') }}" onsubmit="saveChoppingReceipt(event)">
             @csrf
+            @include('combined._optional_shift')
+            @if($receiptContext)
+            <input type="hidden" name="chopping_run" value="{{ $receiptContext['source']->run_row_id }}">
+            @foreach($receiptContext['selected'] as $target)<input type="hidden" name="targets[]" value="{{ $target->key }}">@endforeach
+            @endif
             <div class="row text-center">
                 <div class="col-md-6">
                     <div class="form-group mb-3">
@@ -56,7 +64,7 @@
                                 <input type="text" class="form-control" id="batch_prefix" name="batch_prefix" value="" required readonly>
                             </div>
                             <div class="col-sm-6">
-                                <input type="number" class="form-control" id="batch_no" name="batch_no" value="" required>
+                                <input type="{{ $receiptContext ? 'hidden' : 'number' }}" class="form-control" id="batch_no" name="batch_no" value="" required>
                             </div>
                         </div>
                     </div>
@@ -126,6 +134,7 @@
                 </div>
             </div>
         </form>
+        </fieldset>
     </div>
 
 </div>
@@ -426,6 +435,7 @@
         </div>
     </div>
 </div>
+</div>
 @endsection
 
 
@@ -440,6 +450,10 @@
         const recipeOutputs = @json($recipe_outputs);
 
         $('#product_code').on('change', function () {
+            if (window.plannedStuffingReceipt) {
+                $('#output_item').empty().append(new Option(window.plannedStuffingReceipt.packedItem, window.plannedStuffingReceipt.packedItem, true, true));
+                return;
+            }
             const outputs = recipeOutputs[this.value] || [];
             const $output = $('#output_item');
 
@@ -486,6 +500,7 @@
     });
 
     const loadBatchPrefix = (day) => {
+        if (window.plannedStuffingReceipt) return;
         axios.post('/sausage-get-batchno-axios', { production_date: day })
             .then((response) => {
                 $('#batch_prefix').val(response.data);
@@ -500,6 +515,13 @@
     }
 
     const setProductionDate = () => {
+        if (window.plannedStuffingReceipt) {
+            $('#prod_date').val(window.plannedStuffingReceipt.date).prop('readonly', true);
+            $('#batch_prefix').val(window.plannedStuffingReceipt.batches);
+            $('#batch_no').val('0');
+            $(function () { $('#product_code').val(window.plannedStuffingReceipt.mass).trigger('change'); });
+            return;
+        }
         const dateToday = new Date();
 
         // Format the date as "DD/MM/YYYY"
@@ -510,6 +532,7 @@
     }
 
     const validateProductionDate = () => {
+        if (window.plannedStuffingReceipt) return true;
         let status = true;
 
         let selected_date = $('#prod_date').val();
@@ -714,7 +737,7 @@
         }
     }
 
-    function saveChoppingReceipt() {
+    async function saveChoppingReceipt(event) {
         event.preventDefault();
         const form = event.target;
         const formData = new FormData(form);
@@ -730,12 +753,13 @@
                 throw new Error('Please enter weight');
             }
 
-            fetch(url, {
+            const response = await fetch(url, {
                 method: 'POST',
                 headers: {
                     'X-CSRF-TOKEN': $('meta[name="csrf-token"]')
                         .attr('content'),
                     'Content-Type': 'application/json',
+                    'Accept': 'application/json',
                 },
                 body: JSON.stringify({
                     product_code: formData.get('product_code'),
@@ -743,12 +767,16 @@
                     batch_no: (formData.get('batch_prefix') || '') + (formData.get('batch_no') || ''),
                     net_weight: formData.get('net_weight'),
                     manual_weight: formData.get('manual_weight'),
+                    reading: formData.get('reading'),
+                    shift: formData.get('shift') || null,
+                    chopping_run: formData.get('chopping_run'),
+                    targets: formData.getAll('targets[]'),
                 })
-            })
-            .then(response => response.json())
-            .then(data => {
-                if (data.success) {
+            });
+            const data = await response.json();
+                if (response.ok && data.success) {
                     toastr.success('Receipt saved successfully');
+                    if (data.redirect) { window.location.href = data.redirect; return; }
 
                     form.reset();
                     // Orders are generated after this response is sent, so the pause
@@ -758,7 +786,6 @@
                     console.error(data);
                     toastr.error(data.message);
                 }
-            })
 
         } catch (error) {
             console.error(error);

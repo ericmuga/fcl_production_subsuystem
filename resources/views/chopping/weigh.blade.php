@@ -9,6 +9,9 @@
 @if($workdate !== today()->toDateString())<span class="badge badge-warning">{{ $workdate < today()->toDateString() ? 'Backdated order' : 'Postdated order' }}</span>@endif</div>
 @foreach($meterRuns as $meterRun)
 <strong>Run {{ $meterRun->chopping_id }}</strong> <a href="{{ route('chopping_lines', $meterRun->chopping_id) }}">View captured lines</a>
+@if((int) $meterRun->status === 1 && $meterRun->upstream_order_id)
+<a class="btn btn-outline-primary btn-sm" href="{{ route('stuffing_weights', ['workdate' => $workdate, 'chopping_run' => $meterRun->id]) }}">Receive in stuffing</a>
+@endif
 @include('combined._meter', ['meterStation' => 'chopping', 'meterOrder' => $meterRun, 'meterPlan' => $selectedPlan->plan_no, 'meterLocked' => (int) $meterRun->status !== 0 || in_array($selectedPlan->state, ['completed', 'cancelled'])])
 @endforeach
 @if(in_array($selectedPlan->state, ['planned', 'in_progress']))

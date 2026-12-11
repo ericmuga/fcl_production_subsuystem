@@ -243,13 +243,21 @@ class SausageController extends Controller
             ->get();
 
         $packingContext = null;
+        $request->validate(['workdate' => 'nullable|date_format:Y-m-d', 'batch_status' => 'nullable|in:all,pending_receipt,ready_for_packing,in_progress,completed,cancelled']);
+        $batchStatus = $request->input('batch_status', 'all');
+        $stuffingQueue = (new \App\Services\Combined\PackingTransferCapture())->queue($request->input('workdate'));
+        $queueStats = $stuffingQueue->flatMap(fn($c) => $c['incoming'])->countBy('packing_state');
+        $stuffingQueue = $stuffingQueue->map(function ($c) use ($batchStatus) {
+            $c['incoming'] = $c['incoming']->filter(fn($o) => $batchStatus === 'all' || $o->packing_state === $batchStatus)->values();
+            return $c;
+        })->filter(fn($c) => $c['incoming']->isNotEmpty())->values();
         if ($request->filled('plan')) {
             $request->validate(['plan' => 'required|string|max:50', 'incoming' => 'nullable|array', 'incoming.*' => 'string|max:60']);
             $packingContext = (new \App\Services\Combined\PackingTransferCapture())->context($request->plan, $request->input('incoming', []));
             $items = $items->where('code', $packingContext['plan']->item_no);
             $title = 'Planned Packing Transfer';
         }
-        return view('sausage.idt', compact('title', 'filter', 'transfer_lines', 'items', 'helpers', 'packingContext'));
+        return view('sausage.idt', compact('title', 'filter', 'transfer_lines', 'items', 'helpers', 'packingContext', 'stuffingQueue', 'queueStats', 'batchStatus'));
     }
 
     public function getItemDetails(Request $request)
@@ -341,6 +349,7 @@ class SausageController extends Controller
         // dd($request->all());
         $validator = Validator::make($request->all(), [
             'crates_valid' => 'required|boolean',
+            'shift' => 'nullable|in:'.implode(',', array_keys(config('combined.shifts'))),
         ]);
 
         if ($validator->fails()) {
@@ -370,6 +379,7 @@ class SausageController extends Controller
                 $batchNo = $request->batch . $request->batch_no;
                 $transferId = DB::table('idt_transfers')->insertGetId([
                     'filter1' => $stuffing_batch_no !== '' ? $stuffing_batch_no : 0,
+                    'shift' => $request->input('shift'),
                     'product_code' => $request->product,
                     'location_code' => $this->getLocationCode($request->for_export, $request->location_code),
                     'chiller_code' => $request->chiller_code,
@@ -778,9 +788,26 @@ class SausageController extends Controller
         return view('sausage.per-batch-report', compact('title', 'per_batch', 'filter'));
     }
 
-    public function stuffingWeights(Helpers $helpers)
+    public function stuffingWeights(Request $request, Helpers $helpers)
     {
         $title = 'Stuffing weights';
+        $data = $request->validate(['workdate' => 'nullable|date_format:Y-m-d', 'chopping_run' => 'nullable|integer',
+            'targets' => 'nullable|array', 'targets.*' => 'string|max:60']);
+        $workdate = $data['workdate'] ?? today()->toDateString();
+        $handoff = new \App\Services\Combined\ChoppingHandoff();
+        // The normal entry point also shows ready runs for other workdates, clearly labelled.
+        $choppingSources = $handoff->sources($request->filled('workdate') ? $workdate : null);
+        $receiptContext = null;
+        if ($request->filled('chopping_run')) {
+            $source = $handoff->sources(null, false)->firstWhere('run_row_id', $request->integer('chopping_run'));
+            abort_unless($source, 404, 'Completed chopping run not found.');
+            $workdate = substr($source->workdate, 0, 10);
+            $keys = $data['targets'] ?? $source->targets->filter(fn($o) => in_array($o->status, ['planned', 'in_progress']))->pluck('key')->all();
+            $selected = $source->targets->whereIn('key', $keys)->values();
+            abort_unless($selected->count() === count(array_unique($keys)), 422, 'Select batch IDs belonging to this run.');
+            $receiptContext = ['source' => $source, 'targets' => $source->targets, 'selected' => $selected,
+                'plan' => DB::table('bc_plan_orders')->where('plan_no', $source->plan_no)->first()];
+        }
 
         $items = $this->stuffingItems();
 
@@ -839,7 +866,14 @@ class SausageController extends Controller
             $items = \App\Services\Combined\EndProducts::only($items, 'item_code');
         }
 
-        return view('sausage.stuffing', compact('title','items', 'configs', 'stuffing_transfers', 'recipe_outputs', 'generated_orders', 'generated_packed_items', 'generated_processes', 'helpers'));
+        if ($receiptContext) {
+            $mass = $receiptContext['source']->item_no;
+            $items = collect([(object) ['item_code' => $mass, 'description' => DB::table('items')->where('code', $mass)->value('description') ?: $mass]]);
+            $ids = DB::table('chopping_stuffing_receipts')->where('chopping_row_id', $receiptContext['source']->run_row_id)->pluck('idt_transfer_id');
+            $stuffing_transfers = DB::table('idt_transfers')->leftJoin('users', 'users.id', '=', 'idt_transfers.received_by')
+                ->whereIn('idt_transfers.id', $ids)->select('idt_transfers.*', 'users.username')->orderByDesc('idt_transfers.id')->get();
+        }
+        return view('sausage.stuffing', compact('title','items', 'configs', 'stuffing_transfers', 'recipe_outputs', 'generated_orders', 'generated_packed_items', 'generated_processes', 'helpers', 'workdate', 'choppingSources', 'receiptContext'));
     }
 
     /**
@@ -1484,6 +1518,17 @@ class SausageController extends Controller
     }
 
     public function saveStuffingWeights(Request $request, Helpers $helpers) {
+        if ($request->filled('chopping_run')) {
+            $data = $request->validate(['chopping_run' => 'required|integer', 'targets' => 'required|array|min:1|max:10', 'targets.*' => 'required|string|distinct|max:60',
+                'reading' => 'required|numeric|gt:0', 'shift' => 'nullable|in:'.implode(',', array_keys(config('combined.shifts')))]);
+            $tare = (float) (DB::table('scale_configs')->where('section', 'stuffing')->value('tareweight') ?? 40);
+            $result = (new \App\Services\Combined\ChoppingHandoff())->receive($data['chopping_run'], $data['targets'], round($data['reading'] - $tare, 5),
+                Auth::id(), $data['shift'] ?? null, $request->input('manual_weight') === 'on');
+            return response()->json(['success' => true, 'message' => 'Chopped mass received into the selected stuffing batch IDs.',
+                'redirect' => route('stuffing_weights', ['workdate' => $result['workdate'], 'chopping_run' => $result['run_id']]),
+                'packing_url' => route('sausage_idt', ['plan' => $result['plan_no']])]);
+        }
+        $request->validate(['shift' => 'nullable|in:'.implode(',', array_keys(config('combined.shifts')))]);
         $manual_weight = 0;
         if ($request->manual_weight == 'on') {
             $manual_weight = 1;
@@ -1498,6 +1543,7 @@ class SausageController extends Controller
                 'batch_no' => $request->batch_no,
                 'output_item' => $request->output_item,
                 'manual_weight' => $manual_weight,
+                'shift' => $request->input('shift'),
                 'user_id' => Auth::id(),
                 'receiver_total_weight' => $request->net_weight,
                 'received_by' => Auth::id(),

@@ -88,6 +88,8 @@ class MrpStationCaptureTest extends TestCase
             $t->timestamps();
         });
         (require base_path('database/migrations/2026_12_11_140000_add_optional_capture_shifts.php'))->up();
+        (require base_path('database/migrations/2026_12_11_160000_create_chopping_stuffing_receipts.php'))->up();
+        Schema::table('idt_transfers', fn(Blueprint $t) => $t->boolean('manual_weight')->default(false));
     }
 
     private function plan(string $no, string $process = 'Chopping', string $date = '2026-12-11', string $status = 'open'): void
@@ -426,5 +428,146 @@ class MrpStationCaptureTest extends TestCase
         $this->assertSame('collapse', $dom->getElementById('upstream-weighed-entries')->getAttribute('class'));
         $this->assertSame('collapse', $dom->getElementById('upstream-stuffing-statistics')->getAttribute('class'));
         if (getenv('MRP_STUFFING_HTML')) { file_put_contents(getenv('MRP_STUFFING_HTML'), $html); }
+    }
+
+    private function completedChoppingFixture(float $kg = 214.98): int
+    {
+        $this->upstreamFixture(4);
+        $service = new \App\Services\Combined\UpstreamOrders();
+        $service->chopping('2026-12-14', 2, 7);
+        $chop = $service->listing('Chopping', '2026-12-14')->first();
+        DB::table('upstream_orders')->where('id', $chop->id)->update(['output_kg' => $kg, 'status' => 'completed']);
+        return DB::table('choppings')->insertGetId(['chopping_id' => 'CHOP-1', 'plan_order_no' => 'PACK', 'workdate' => '2026-12-14',
+            'upstream_order_id' => $chop->id, 'status' => 1, 'output_kg' => $kg, 'created_at' => now(), 'updated_at' => now()]);
+    }
+
+    public function test_completed_chopping_is_visible_for_receipt_with_the_existing_stuffing_batch_ids(): void
+    {
+        $id = $this->completedChoppingFixture();
+        $source = (new \App\Services\Combined\ChoppingHandoff())->sources()->first();
+        $this->assertEquals($id, $source->run_row_id);
+        $this->assertSame('2026-12-14', $source->workdate);
+        $this->assertEquals(160, $source->planned_kg);
+        $this->assertEquals(214.98, $source->available_kg);
+        $this->assertSame(['14M1', '14M2'], $source->targets->pluck('batch_no')->all());
+        $this->assertCount(0, (new \App\Services\Combined\ChoppingHandoff())->sources('2026-12-11'));
+        $choice = (new ChoppingOrders())->choices('2026-12-14', false)->first();
+        $this->assertEquals(160, $choice->quantity, 'Planned quantity must not become zero when completed.');
+        $this->assertEquals(0, $choice->remaining_kg);
+    }
+
+    public function test_chopping_receipt_fulfils_selected_stuffing_batches_and_makes_them_available_for_packing(): void
+    {
+        $id = $this->completedChoppingFixture();
+        $handoff = new \App\Services\Combined\ChoppingHandoff();
+        $source = $handoff->sources()->first();
+        $handoff->receive($id, $source->targets->pluck('key')->all(), 160, 7, 'DAY', true);
+        $this->assertEquals(160, DB::table('chopping_stuffing_receipts')->sum('quantity_kg'));
+        $this->assertEquals(54.98, $handoff->sources()->first()->available_kg);
+        $context = (new \App\Services\Combined\PackingTransferCapture())->context('PACK');
+        $this->assertEquals(160, $context['chosen']->sum('input_kg'));
+        $this->assertSame(['14M1', '14M2'], $context['chosen']->pluck('batch_no')->all());
+        (new \App\Services\Combined\PackingTransferCapture())->save($this->plannedTransfer($context['selected'], 16), 7);
+        $this->assertSame(2, DB::table('upstream_orders')->where('process', 'Stuffing')->where('status', 'completed')->count());
+    }
+
+    public function test_receipt_rejects_batch_ids_from_another_chopping_group(): void
+    {
+        $id = $this->completedChoppingFixture();
+        $this->expectException(HttpException::class);
+        (new \App\Services\Combined\ChoppingHandoff())->receive($id, ['local:3'], 80, 7);
+    }
+
+    public function test_completed_output_cannot_be_received_twice(): void
+    {
+        $id = $this->completedChoppingFixture(80);
+        $handoff = new \App\Services\Combined\ChoppingHandoff();
+        $key = $handoff->sources()->first()->targets->first()->key;
+        $handoff->receive($id, [$key], 80, 7);
+        $this->assertCount(0, $handoff->sources());
+        $this->expectException(HttpException::class);
+        $handoff->receive($id, [$key], 1, 7);
+    }
+
+    public function test_existing_idt_queue_shows_pending_ready_partial_and_completed_batches(): void
+    {
+        $this->completedChoppingFixture();
+        $capture = new \App\Services\Combined\PackingTransferCapture();
+        $this->assertSame(4, $capture->queue('2026-12-14')->first()['incoming']->where('packing_state', 'pending_receipt')->count());
+        $handoff = new \App\Services\Combined\ChoppingHandoff();
+        $source = $handoff->sources()->first();
+        $handoff->receive($source->run_row_id, $source->targets->pluck('key')->all(), 160, 7);
+        $queue = $capture->queue('2026-12-14')->first();
+        $this->assertCount(2, $queue['incoming']->where('packing_state', 'ready_for_packing'));
+        $capture->save($this->plannedTransfer($queue['selected'], 8, true), 7);
+        $this->assertCount(2, $capture->queue()->first()['incoming']->where('packing_state', 'in_progress'));
+        $capture->save($this->plannedTransfer($queue['selected'], 8), 7);
+        $this->assertCount(2, $capture->queue()->first()['incoming']->where('packing_state', 'completed'));
+        $this->assertCount(0, $capture->ready());
+    }
+
+    public function test_existing_stuffing_idt_renders_completed_chopping_with_plan_and_batch_links(): void
+    {
+        $id = $this->completedChoppingFixture();
+        $this->actingAs(new \App\Models\User(['id' => 7, 'username' => 'station-test']));
+        $sources = (new \App\Services\Combined\ChoppingHandoff())->sources();
+        $source = $sources->first();
+        $context = ['source' => $source, 'targets' => $source->targets, 'selected' => $source->targets, 'plan' => DB::table('bc_plan_orders')->where('plan_no', 'PACK')->first()];
+        $html = view('sausage.stuffing', ['title' => 'Stuffing IDTs', 'workdate' => '2026-12-14', 'choppingSources' => $sources,
+            'receiptContext' => $context, 'items' => collect([(object) ['item_code' => 'GMASS', 'description' => 'Chopped mass']]),
+            'configs' => (object) ['tareweight' => 40, 'comport' => 'COM1', 'ip_address' => '127.0.0.1'], 'stuffing_transfers' => collect(),
+            'recipe_outputs' => [], 'generated_orders' => collect(), 'generated_packed_items' => collect(), 'generated_processes' => collect(),
+            'helpers' => new Helpers(), 'errors' => new \Illuminate\Support\ViewErrorBag()])->render();
+        $this->assertStringContainsString('214.980', $html);
+        $this->assertStringContainsString('160.000', $html);
+        $this->assertStringContainsString('14M1, 14M2', $html);
+        $this->assertStringContainsString('name="chopping_run" value="'.$id.'"', $html);
+        $this->assertStringContainsString('name="targets[]" value="local:1"', $html);
+        $this->assertStringContainsString('id="form-chopping-receipts"', $html);
+        if (getenv('MRP_STUFFING_HTML')) { file_put_contents(getenv('MRP_STUFFING_HTML'), $html); }
+    }
+
+    public function test_existing_idt_root_shows_batch_queue_and_machine_parameters(): void
+    {
+        $this->upstreamFixture(2);
+        $this->actingAs(new \App\Models\User(['id' => 7, 'username' => 'station-test']));
+        $queue = (new \App\Services\Combined\PackingTransferCapture())->queue();
+        $html = view('sausage.idt', ['title' => 'IDT', 'filter' => '', 'packingContext' => null, 'stuffingQueue' => $queue,
+            'queueStats' => $queue->flatMap(fn($c) => $c['incoming'])->countBy('packing_state'), 'batchStatus' => 'all',
+            'transfer_lines' => collect(), 'items' => DB::table('items')->get(), 'helpers' => new Helpers(), 'errors' => new \Illuminate\Support\ViewErrorBag()])->render();
+        $this->assertStringContainsString('Pending stuffing receipt', $html);
+        $this->assertStringContainsString('Completed', $html);
+        $this->assertStringContainsString('Machine readings (optional)', $html);
+        $this->assertStringContainsString('Starting value', $html);
+        $this->assertStringContainsString('14M1', $html);
+        if (getenv('MRP_CAPTURE_HTML')) { file_put_contents(getenv('MRP_CAPTURE_HTML'), $html); }
+    }
+
+    public function test_actual_chopped_output_variance_is_recorded_without_changing_plan_targets(): void
+    {
+        $id = $this->completedChoppingFixture();
+        $handoff = new \App\Services\Combined\ChoppingHandoff();
+        $source = $handoff->sources()->first();
+        $handoff->receive($id, $source->targets->pluck('key')->all(), 214.98, 7);
+        $this->assertCount(0, $handoff->sources());
+        $this->assertEquals([107.49, 107.49], DB::table('upstream_orders')->where('process', 'Stuffing')->orderBy('id')->limit(2)->pluck('input_kg')->all());
+        $this->assertEquals([80, 80], DB::table('upstream_orders')->where('process', 'Stuffing')->orderBy('id')->limit(2)->pluck('planned_kg')->all());
+        $this->assertEquals(160, (new ChoppingOrders())->choices('2026-12-14', false)->first()->quantity);
+    }
+
+    public function test_existing_stuffing_post_derives_net_and_batch_links_from_the_selected_run(): void
+    {
+        $id = $this->completedChoppingFixture();
+        Schema::create('scale_configs', function (Blueprint $t) { $t->string('section'); $t->decimal('tareweight'); });
+        DB::table('scale_configs')->insert(['section' => 'stuffing', 'tareweight' => 40]);
+        Auth::shouldReceive('id')->once()->andReturn(7);
+        $response = (new \App\Http\Controllers\SausageController())->saveStuffingWeights(Request::create('/', 'POST', [
+            'chopping_run' => $id, 'targets' => ['local:1', 'local:2'], 'reading' => 200, 'net_weight' => 9999,
+            'product_code' => 'WRONG', 'batch_no' => 'WRONG', 'shift' => 'DAY', 'manual_weight' => 'on',
+        ]), new Helpers());
+        $this->assertTrue($response->getData()->success);
+        $this->assertEquals(160, DB::table('chopping_stuffing_receipts')->sum('quantity_kg'));
+        $this->assertEquals(['14M1', '14M2'], DB::table('idt_transfers')->orderBy('id')->pluck('batch_no')->all());
+        $this->assertEquals(['GMASS'], DB::table('idt_transfers')->distinct()->pluck('product_code')->all());
     }
 }

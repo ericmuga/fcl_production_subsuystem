@@ -583,6 +583,11 @@ class ChoppingController extends Controller
             // $this->publishChoppingLines($request, $helpers, $todayStart, $allowanceEnd);
 
             Toastr::success("Chopping Run {$request->complete_run_number} closed successfully", "Success");
+            $finishedRun = DB::table('choppings')->where('chopping_id', $request->complete_run_number)
+                ->whereBetween('created_at', [$todayStart, $allowanceEnd])->orderByDesc('id')->first();
+            if ($finishedRun && $finishedRun->upstream_order_id && $finishedRun->output_kg > 0) {
+                return redirect()->route('stuffing_weights', ['workdate' => $finishedRun->workdate, 'chopping_run' => $finishedRun->id]);
+            }
             return redirect()->route('chopping_weigh');
         } catch (\Exception $e) {
             Toastr::error($e->getMessage(), 'Error!');

@@ -20,14 +20,15 @@
 
 @section('content')
 <div class="mrp-capture">
+@include('sausage._ready_stuffing_for_packing', ['stuffingQueue' => $stuffingQueue ?? collect(), 'queueStats' => $queueStats ?? collect(), 'batchStatus' => $batchStatus ?? 'all'])
 @if($packingContext ?? null) @include('sausage._planned_packing') @endif
 <div id="toggle_collapse" class="collapse {{ ($packingContext ?? null) ? 'show' : '' }}">
 <fieldset {{ ($packingContext ?? null) && ($packingContext['plan']->status !== 'open' || $packingContext['chosen']->isEmpty() || $packingContext['chosen']->contains(fn($o) => in_array($o->status, ['completed', 'cancelled', 'planned']))) ? 'disabled' : '' }}>
     <form id="form-save-batch" class="form-prevent-multiple-submits" action="{{ route('save_idt') }}"
         method="post">
         @csrf
-        @if($packingContext ?? null)
         @include('combined._optional_shift')
+        @if($packingContext ?? null)
         <input type="hidden" name="plan_no" value="{{ $packingContext['plan']->plan_no }}">
         @foreach($packingContext['selected'] as $incomingKey)<input type="hidden" name="incoming[]" value="{{ $incomingKey }}">@endforeach
         @endif

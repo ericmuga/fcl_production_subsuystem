@@ -93,6 +93,13 @@ class CombinedOrderController extends Controller
 
     public function stuffing(Request $request)
     {
+        if ($request->filled('order')) {
+            $selected = DB::table('combined_orders')->where('id', $request->integer('order'))->first();
+            abort_unless($selected, 404);
+            $source = (new \App\Services\Combined\ChoppingHandoff())->sources(substr($selected->plan_date, 0, 10))
+                ->first(fn($s) => $s->targets->contains('key', 'combined:'.$selected->id));
+            return redirect()->route('stuffing_weights', array_filter(['workdate' => substr($selected->plan_date, 0, 10), 'chopping_run' => $source->run_row_id ?? null]));
+        }
         $this->orders->plan();
         $title = 'Stuffing Station';
         [$query, $filter] = $this->station($request, 'stuffing');

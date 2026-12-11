@@ -43,7 +43,8 @@ class ChoppingOrders
         }
         foreach ((new UpstreamOrders())->listing('Chopping', $date) as $o) {
             $runs = DB::table('choppings')->where('upstream_order_id', $o->id)->count();
-            $rows->push((object) ['plan_no' => $o->plan_no, 'item_no' => $o->item_no, 'quantity' => max(0, $o->planned_kg - $o->output_kg),
+            $rows->push((object) ['plan_no' => $o->plan_no, 'item_no' => $o->item_no, 'quantity' => (float) $o->planned_kg,
+                'remaining_kg' => max(0, $o->planned_kg - $o->output_kg), 'produced_kg' => (float) $o->output_kg,
                 'template' => $o->recipe_code, 'state' => $o->status, 'derived' => true, 'runs' => $runs,
                 'upstream_order_id' => $o->id, 'batch_codes' => json_decode($o->batch_codes, true)]);
         }

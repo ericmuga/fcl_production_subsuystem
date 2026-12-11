@@ -95,9 +95,9 @@ class UpstreamOrders
     }
 
     /** A single scale weighing can cover any selected compatible batches. */
-    public function weigh(array $ids, float $kg, int $user, ?string $shift = null): void
+    public function weigh(array $ids, float $kg, int $user, ?string $shift = null, bool $fromCompletedChopping = false): array
     {
-        DB::transaction(function () use ($ids, $kg, $user, $shift) {
+        return DB::transaction(function () use ($ids, $kg, $user, $shift, $fromCompletedChopping) {
             $orders = DB::table('upstream_orders')->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get();
             abort_unless($kg > 0 && $orders->count() === count(array_unique($ids)) && $orders->isNotEmpty(), 422);
             abort_unless($orders->every(fn($o) => $o->process === 'Stuffing' && in_array($o->status, ['planned', 'in_progress']) && (float) $o->output_kg === 0.0)
@@ -105,18 +105,24 @@ class UpstreamOrders
             $plan = DB::table('bc_plan_orders')->where('plan_no', $orders->first()->plan_no)->first();
             abort_unless($plan && $plan->status === 'open', 409, 'This plan is not open.');
             $remaining = $orders->sum(fn($o) => max(0, $o->planned_kg - $o->input_kg));
-            abort_unless($remaining > 0 && $kg <= $remaining + 0.00001, 422, 'The weighing exceeds the selected batches remaining planned quantity.');
+            abort_unless($fromCompletedChopping || ($remaining > 0 && $kg <= $remaining + 0.00001), 422, 'The weighing exceeds the selected batches remaining planned quantity.');
+            $weights = $orders->mapWithKeys(fn($o) => [$o->id => $remaining > 0 ? max(0, $o->planned_kg - $o->input_kg) : (float) $o->planned_kg]);
+            $weightTotal = $weights->sum();
+            abort_unless($weightTotal > 0, 422, 'Selected batches have no planned allocation.');
             $allocated = 0;
+            $transfers = [];
             foreach ($orders as $index => $o) {
-                $share = $index === $orders->count() - 1 ? round($kg - $allocated, 5) : round($kg * max(0, $o->planned_kg - $o->input_kg) / $remaining, 5);
+                $share = $index === $orders->count() - 1 ? round($kg - $allocated, 5) : round($kg * $weights[$o->id] / $weightTotal, 5);
                 $allocated += $share;
-                DB::table('idt_transfers')->insert(['product_code' => $o->input_item, 'output_item' => $o->item_no, 'batch_no' => $o->batch_no,
+                $transferId = DB::table('idt_transfers')->insertGetId(['product_code' => $o->input_item, 'output_item' => $o->item_no, 'batch_no' => $o->batch_no,
                     'total_weight' => $share, 'receiver_total_weight' => $share, 'user_id' => $user, 'received_by' => $user,
                     'location_code' => '', 'transfer_from' => '', 'transfer_type' => 0, 'shift' => $shift, 'created_at' => now()]);
                 DB::table('upstream_orders')->where('id', $o->id)->update(['input_kg' => round($o->input_kg + $share, 5), 'status' => 'in_progress', 'updated_at' => now()]);
                 DB::table('bc_plan_batches')->whereIn('batch_code', json_decode($o->batch_codes, true))->where('wms_status', 'pending')
                     ->update(['wms_status' => 'in_progress', 'wms_order_no' => 'UP'.$o->id, 'updated_at' => now()]);
+                $transfers[] = ['order_id' => $o->id, 'transfer_id' => $transferId, 'kg' => $share];
             }
+            return $transfers;
         });
     }
 }

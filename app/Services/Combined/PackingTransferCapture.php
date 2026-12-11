@@ -8,6 +8,28 @@ use Illuminate\Support\Facades\Schema;
 /** Plan context for the existing sausage IDT form. */
 class PackingTransferCapture
 {
+    public const STATES = ['pending_receipt' => 'Pending stuffing receipt', 'ready_for_packing' => 'Ready for packing', 'in_progress' => 'Part packed', 'completed' => 'Completed', 'cancelled' => 'Cancelled'];
+
+    public function queue(?string $date = null): \Illuminate\Support\Collection
+    {
+        $plans = DB::table('bc_plan_orders as p')->where('p.process', 'Packing')
+            ->when($date, fn($q) => $q->whereDate('p.plan_date', $date))
+            ->where(function ($q) {
+                $q->whereExists(fn($s) => $s->selectRaw('1')->from('upstream_orders as u')->whereColumn('u.plan_no', 'p.plan_no')
+                    ->where('u.process', 'Stuffing'))
+                  ->orWhereExists(fn($s) => $s->selectRaw('1')->from('combined_orders as o')->whereColumn('o.plan_no', 'p.plan_no'));
+            })->orderBy('p.plan_date')->orderBy('p.plan_no')->pluck('p.plan_no');
+        return $plans->map(fn($no) => $this->context($no));
+    }
+
+    public function ready(?string $date = null): \Illuminate\Support\Collection
+    {
+        return $this->queue($date)->map(function ($context) {
+            $context['incoming'] = $context['incoming']->whereIn('packing_state', ['ready_for_packing', 'in_progress'])->values();
+            return $context;
+        })->filter(fn($c) => $c['incoming']->isNotEmpty())->values();
+    }
+
     public function context(string $planNo, array $selected = []): array
     {
         $plan = DB::table('bc_plan_orders')->where('plan_no', $planNo)->first();
@@ -25,6 +47,12 @@ class PackingTransferCapture
                 'batch_codes' => DB::table('combined_order_batches')->where('order_id', $o->id)->pluck('batch_code')->all(),
                 'planned_kg' => $o->planned_kg, 'input_kg' => $o->input_kg, 'output_kg' => $o->output_kg,
                 'status' => ['pending' => 'planned', 'stuffed' => 'in_progress', 'closed' => 'completed', 'cancelled' => 'cancelled'][$o->status]]);
+        }
+        foreach ($incoming as $o) {
+            if (in_array($plan->status, ['withdrawn', 'cancelled'])) { $o->status = 'cancelled'; }
+            elseif ($plan->status === 'closed') { $o->status = 'completed'; }
+            $o->packing_state = in_array($o->status, ['completed', 'cancelled']) ? $o->status
+                : ((float) $o->input_kg <= 0 ? 'pending_receipt' : ((float) $o->output_kg > 0 ? 'in_progress' : 'ready_for_packing'));
         }
         if (!$selected) {
             $ready = $incoming->filter(fn($o) => $o->status === 'in_progress' && $o->input_kg > $o->output_kg);
