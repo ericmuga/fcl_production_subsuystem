@@ -89,6 +89,10 @@ class MrpStationCaptureTest extends TestCase
         });
         (require base_path('database/migrations/2026_12_11_140000_add_optional_capture_shifts.php'))->up();
         (require base_path('database/migrations/2026_12_11_160000_create_chopping_stuffing_receipts.php'))->up();
+        Schema::create('combined_order_weighings', function (Blueprint $t) {
+            $t->id(); $t->integer('order_id'); $t->integer('idt_transfer_id')->nullable(); $t->string('role'); $t->timestamps();
+        });
+        (require base_path('database/migrations/2026_12_11_180000_create_station_order_links.php'))->up();
         Schema::table('idt_transfers', fn(Blueprint $t) => $t->boolean('manual_weight')->default(false));
     }
 
@@ -339,7 +343,7 @@ class MrpStationCaptureTest extends TestCase
         $first = $capture->save($this->plannedTransfer(['local:'.$id], 4, true), 7);
         $this->assertFalse($first['completed']);
         $this->assertSame('in_progress', DB::table('upstream_orders')->where('id', $id)->value('status'));
-        $capture->save($this->plannedTransfer(['local:'.$id], 4), 7);
+        $capture->save($this->plannedTransfer(['local:'.$id], 4) + ['packing_group' => $first['packing_group']], 7);
         $this->assertEquals(80, DB::table('upstream_orders')->where('id', $id)->value('output_kg'));
         $this->assertSame('completed', DB::table('upstream_orders')->where('id', $id)->value('status'));
         $this->assertSame('planned', DB::table('upstream_orders')->where('id', $rows->last()->id)->value('status'));
@@ -463,7 +467,8 @@ class MrpStationCaptureTest extends TestCase
         $source = $handoff->sources()->first();
         $handoff->receive($id, $source->targets->pluck('key')->all(), 160, 7, 'DAY', true);
         $this->assertEquals(160, DB::table('chopping_stuffing_receipts')->sum('quantity_kg'));
-        $this->assertEquals(54.98, $handoff->sources()->first()->available_kg);
+        $this->assertCount(0, $handoff->sources(), 'A received order moves out of the available list, even if a quantity remains.');
+        $this->assertEquals(54.98, $handoff->linked()->first()->available_kg);
         $context = (new \App\Services\Combined\PackingTransferCapture())->context('PACK');
         $this->assertEquals(160, $context['chosen']->sum('input_kg'));
         $this->assertSame(['14M1', '14M2'], $context['chosen']->pluck('batch_no')->all());
@@ -499,9 +504,9 @@ class MrpStationCaptureTest extends TestCase
         $handoff->receive($source->run_row_id, $source->targets->pluck('key')->all(), 160, 7);
         $queue = $capture->queue('2026-12-14')->first();
         $this->assertCount(2, $queue['incoming']->where('packing_state', 'ready_for_packing'));
-        $capture->save($this->plannedTransfer($queue['selected'], 8, true), 7);
+        $partial = $capture->save($this->plannedTransfer($queue['selected'], 8, true), 7);
         $this->assertCount(2, $capture->queue()->first()['incoming']->where('packing_state', 'in_progress'));
-        $capture->save($this->plannedTransfer($queue['selected'], 8), 7);
+        $capture->save($this->plannedTransfer($queue['selected'], 8) + ['packing_group' => $partial['packing_group']], 7);
         $this->assertCount(2, $capture->queue()->first()['incoming']->where('packing_state', 'completed'));
         $this->assertCount(0, $capture->ready());
     }
@@ -569,5 +574,120 @@ class MrpStationCaptureTest extends TestCase
         $this->assertEquals(160, DB::table('chopping_stuffing_receipts')->sum('quantity_kg'));
         $this->assertEquals(['14M1', '14M2'], DB::table('idt_transfers')->orderBy('id')->pluck('batch_no')->all());
         $this->assertEquals(['GMASS'], DB::table('idt_transfers')->distinct()->pluck('product_code')->all());
+    }
+
+    public function test_a_stuffing_receipt_links_the_order_once_even_when_chopped_quantity_remains(): void
+    {
+        $id = $this->completedChoppingFixture();
+        $handoff = new \App\Services\Combined\ChoppingHandoff();
+        $keys = $handoff->sources()->first()->targets->pluck('key')->all();
+        $handoff->receive($id, $keys, 80, 7);
+        $this->assertCount(0, $handoff->sources());
+        $linked = $handoff->linked()->first();
+        $this->assertSame($keys, $linked->forward_keys);
+        $this->assertCount(2, $linked->forward_targets);
+        $this->assertEquals(134.98, $linked->available_kg, 'Residual quantity remains recorded but is not offered for a second link.');
+        try { $handoff->receive($id, $keys, 80, 7); $this->fail('A second receipt should be rejected.'); }
+        catch (HttpException $e) { $this->assertSame(409, $e->getStatusCode()); }
+        $this->assertEquals(80, DB::table('chopping_stuffing_receipts')->sum('quantity_kg'));
+        $this->assertCount(2, DB::table('idt_transfers')->get());
+    }
+
+    public function test_linked_partial_packing_cannot_start_a_second_link(): void
+    {
+        $rows = $this->upstreamFixture(2);
+        (new \App\Services\Combined\UpstreamOrders())->weigh($rows->pluck('id')->all(), 160, 7);
+        $capture = new \App\Services\Combined\PackingTransferCapture();
+        $keys = $capture->context('PACK')['selected'];
+        $first = $capture->save($this->plannedTransfer($keys, 8, true), 7);
+        $this->assertCount(0, $capture->ready());
+        $this->assertFalse($capture->context('PACK', $keys)['canCapture']);
+        $this->assertTrue($capture->context('PACK', $keys, $first['packing_group'])['canCapture']);
+        try { $capture->save($this->plannedTransfer($keys, 8), 7); $this->fail('An existing link cannot be created again.'); }
+        catch (HttpException $e) { $this->assertSame(409, $e->getStatusCode()); }
+        $final = $capture->save($this->plannedTransfer($keys, 8) + ['packing_group' => $first['packing_group']], 7);
+        $this->assertSame($first['packing_group'], $final['packing_group']);
+        $links = DB::table('station_order_links')->where('stage', 'stuffing_to_packing')->get();
+        $this->assertCount(2, $links);
+        $this->assertEquals([$first['transfer_id'], $final['transfer_id']], json_decode($links->first()->forward_refs, true));
+        $this->assertNotNull($links->first()->completed_at);
+        $this->assertFalse($capture->context('PACK', $keys, $first['packing_group'])['canCapture']);
+    }
+
+    public function test_existing_packing_link_cannot_be_reassigned_to_a_different_batch_selection(): void
+    {
+        $rows = $this->upstreamFixture(3);
+        (new \App\Services\Combined\UpstreamOrders())->weigh($rows->pluck('id')->all(), 240, 7);
+        $capture = new \App\Services\Combined\PackingTransferCapture();
+        $keys = $rows->take(2)->map(fn($o) => 'local:'.$o->id)->all();
+        $first = $capture->save($this->plannedTransfer($keys, 8, true), 7);
+        $this->expectException(HttpException::class);
+        $capture->save($this->plannedTransfer([$keys[0], 'local:'.$rows->last()->id], 8) + ['packing_group' => $first['packing_group']], 7);
+    }
+
+    public function test_previous_captures_are_backfilled_as_linked_without_changing_quantities(): void
+    {
+        $id = $this->completedChoppingFixture();
+        $handoff = new \App\Services\Combined\ChoppingHandoff();
+        $keys = $handoff->sources()->first()->targets->pluck('key')->all();
+        $handoff->receive($id, $keys, 80, 7);
+        $capture = new \App\Services\Combined\PackingTransferCapture();
+        $result = $capture->save($this->plannedTransfer($keys, 8), 7);
+        $before = DB::table('idt_transfers')->orderBy('id')->get()->toJson();
+        $migration = require base_path('database/migrations/2026_12_11_180000_create_station_order_links.php');
+        $migration->down();
+        $migration->up();
+        $this->assertSame($before, DB::table('idt_transfers')->orderBy('id')->get()->toJson());
+        $this->assertCount(0, $handoff->sources());
+        $this->assertNotNull(\App\Services\Combined\OrderLinks::find('chopping_to_stuffing', 'run', $id));
+        $this->assertSame('PK-IDT-'.$result['transfer_id'], \App\Services\Combined\OrderLinks::find('stuffing_to_packing', 'local', 1)->forward_group);
+        $this->assertEquals(80, DB::table('chopping_stuffing_receipts')->sum('quantity_kg'));
+    }
+
+    public function test_the_same_idt_cannot_be_received_again_at_despatch(): void
+    {
+        $id = DB::table('idt_transfers')->insertGetId(['product_code' => 'JPACK', 'total_weight' => 80, 'receiver_total_weight' => 80, 'received_by' => 7]);
+        try {
+            (new \App\Http\Controllers\DespatchController())->receiveTransfer(Request::create('/', 'POST', ['item_id' => $id, 'crates_valid' => true, 'weight' => 999]), new Helpers());
+            $this->fail('Duplicate despatch receipt should be rejected.');
+        } catch (HttpException $e) { $this->assertSame(409, $e->getStatusCode()); }
+        $this->assertEquals(80, DB::table('idt_transfers')->where('id', $id)->value('receiver_total_weight'));
+    }
+
+    public function test_linked_lists_show_forward_orders_and_do_not_offer_them_for_a_new_link(): void
+    {
+        $id = $this->completedChoppingFixture();
+        $handoff = new \App\Services\Combined\ChoppingHandoff();
+        $keys = $handoff->sources()->first()->targets->pluck('key')->all();
+        $handoff->receive($id, $keys, 160, 7);
+        $capture = new \App\Services\Combined\PackingTransferCapture();
+        $first = $capture->save($this->plannedTransfer($keys, 8, true), 7);
+        $context = $capture->context('PACK', $keys, $first['packing_group']);
+        $linkedHtml = view('sausage._linked_packing_orders', ['packingLinked' => collect([$context])])->render();
+        $this->assertStringContainsString($first['packing_group'], $linkedHtml);
+        $this->assertStringContainsString('Continue existing packing order', $linkedHtml);
+        $this->assertStringContainsString('IDT '.$first['transfer_id'], $linkedHtml);
+        $chopHtml = view('sausage._linked_chopping_receipts', ['linkedChopping' => $handoff->linked()])->render();
+        $this->assertStringContainsString('14M1', $chopHtml);
+        $this->assertStringContainsString($first['packing_group'], $chopHtml);
+        $this->assertCount(0, $handoff->sources());
+        $this->assertCount(0, $capture->ready());
+        if (getenv('MRP_CAPTURE_HTML') || getenv('MRP_STUFFING_HTML')) {
+            $this->actingAs(new \App\Models\User(['id' => 7, 'username' => 'station-test']));
+            if (getenv('MRP_CAPTURE_HTML')) {
+                $html = view('sausage.idt', ['title' => 'Issue IDT', 'filter' => '', 'packingContext' => null, 'stuffingQueue' => collect(),
+                    'packingLinked' => collect([$context]), 'packingWorkdate' => '2026-12-14', 'queueStats' => collect(['in_progress' => 2]), 'batchStatus' => 'ready_for_packing',
+                    'transfer_lines' => collect(), 'items' => DB::table('items')->get(), 'helpers' => new Helpers(), 'errors' => new \Illuminate\Support\ViewErrorBag()])->render();
+                file_put_contents(getenv('MRP_CAPTURE_HTML'), $html);
+            }
+            if (getenv('MRP_STUFFING_HTML')) {
+                $html = view('sausage.stuffing', ['title' => 'Stuffing IDTs', 'workdate' => '2026-12-14', 'choppingSources' => collect(),
+                    'linkedChopping' => $handoff->linked(), 'receiptContext' => null, 'items' => collect([(object) ['item_code' => 'GMASS', 'description' => 'Mass']]),
+                    'configs' => (object) ['tareweight' => 40, 'comport' => 'COM1', 'ip_address' => '127.0.0.1'], 'stuffing_transfers' => collect(),
+                    'recipe_outputs' => [], 'generated_orders' => collect(), 'generated_packed_items' => collect(), 'generated_processes' => collect(),
+                    'helpers' => new Helpers(), 'errors' => new \Illuminate\Support\ViewErrorBag()])->render();
+                file_put_contents(getenv('MRP_STUFFING_HTML'), $html);
+            }
+        }
     }
 }

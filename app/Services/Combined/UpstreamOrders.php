@@ -66,14 +66,17 @@ class UpstreamOrders
                     $template = DB::table('template_lines')->where('type', 'Output')->where('item_code', $first->input_item)->orderBy('template_no')->value('template_no');
                     if (!$template) { continue; }
                     $ids = $pair->pluck('id')->map(fn($id) => (int) $id)->all();
+                    // Recheck after the plan lock: two generation requests must not claim overlapping batches.
+                    if (DB::table('station_order_links')->where('stage', 'chopping_requirement')->where('source_kind', 'local')->whereIn('source_id', $ids)->exists()) { continue; }
                     $key = 'stuffing:'.implode(',', $ids);
                     if (DB::table('upstream_orders')->where('source_key', $key)->exists()) { continue; }
-                    DB::table('upstream_orders')->insert([
+                    $choppingOrder = DB::table('upstream_orders')->insertGetId([
                         'process' => 'Chopping', 'source_key' => $key, 'source_ids' => json_encode($ids), 'plan_no' => $first->plan_no,
                         'workdate' => $date, 'item_no' => $first->input_item, 'recipe_code' => $template,
                         'batch_no' => $first->batch_no, 'batch_codes' => json_encode($pair->flatMap(fn($o) => json_decode($o->batch_codes, true))->all()),
                         'planned_kg' => $pair->sum('planned_kg'), 'status' => 'planned', 'created_by' => $user, 'created_at' => now(), 'updated_at' => now(),
                     ]);
+                    foreach ($ids as $parent) { OrderLinks::create('chopping_requirement', 'local', $parent, 'CHOP-'.$choppingOrder, [$choppingOrder], $user); }
                     $created++;
                 }
             }
@@ -100,7 +103,7 @@ class UpstreamOrders
         return DB::transaction(function () use ($ids, $kg, $user, $shift, $fromCompletedChopping) {
             $orders = DB::table('upstream_orders')->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get();
             abort_unless($kg > 0 && $orders->count() === count(array_unique($ids)) && $orders->isNotEmpty(), 422);
-            abort_unless($orders->every(fn($o) => $o->process === 'Stuffing' && in_array($o->status, ['planned', 'in_progress']) && (float) $o->output_kg === 0.0)
+            abort_unless($orders->every(fn($o) => $o->process === 'Stuffing' && $o->status === 'planned' && (float) $o->input_kg === 0.0 && (float) $o->output_kg === 0.0)
                 && $orders->pluck('plan_no')->unique()->count() === 1 && $orders->pluck('input_item')->unique()->count() === 1, 422, 'Select open stuffing batches of the same plan and mass.');
             $plan = DB::table('bc_plan_orders')->where('plan_no', $orders->first()->plan_no)->first();
             abort_unless($plan && $plan->status === 'open', 409, 'This plan is not open.');

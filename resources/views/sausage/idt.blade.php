@@ -21,15 +21,17 @@
 @section('content')
 <div class="mrp-capture">
 @include('sausage._ready_stuffing_for_packing', ['stuffingQueue' => $stuffingQueue ?? collect(), 'queueStats' => $queueStats ?? collect(), 'batchStatus' => $batchStatus ?? 'all'])
+@include('sausage._linked_packing_orders', ['packingLinked' => $packingLinked ?? collect()])
 @if($packingContext ?? null) @include('sausage._planned_packing') @endif
 <div id="toggle_collapse" class="collapse {{ ($packingContext ?? null) ? 'show' : '' }}">
-<fieldset {{ ($packingContext ?? null) && ($packingContext['plan']->status !== 'open' || $packingContext['chosen']->isEmpty() || $packingContext['chosen']->contains(fn($o) => in_array($o->status, ['completed', 'cancelled', 'planned']))) ? 'disabled' : '' }}>
+<fieldset {{ ($packingContext ?? null) && !$packingContext['canCapture'] ? 'disabled' : '' }}>
     <form id="form-save-batch" class="form-prevent-multiple-submits" action="{{ route('save_idt') }}"
         method="post">
         @csrf
         @include('combined._optional_shift')
         @if($packingContext ?? null)
         <input type="hidden" name="plan_no" value="{{ $packingContext['plan']->plan_no }}">
+        <input type="hidden" name="packing_group" value="{{ $packingContext['resumeGroup'] ?? '' }}">
         @foreach($packingContext['selected'] as $incomingKey)<input type="hidden" name="incoming[]" value="{{ $incomingKey }}">@endforeach
         @endif
         <div class="card-group">
@@ -209,6 +211,7 @@
                         <button type="submit" class="btn btn-primary btn-lg btn-prevent-multiple-submits"
                             onclick="return validateOnSubmit() && validateProductionDate()"><i
                                 class="fa fa-paper-plane single-click" aria-hidden="true"></i> Save</button>
+                        @if($packingContext ?? null)<small class="d-block mt-2">Posting records the transfer and completes the production order. “More transfers” continues the same forward order.</small>@endif
                     </div>
                 </div>
             </div>

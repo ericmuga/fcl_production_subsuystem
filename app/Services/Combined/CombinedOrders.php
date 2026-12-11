@@ -263,7 +263,7 @@ class CombinedOrders
         }
         return DB::transaction(function () use ($id, $netKg, $date, $shift, $userId, $manual) {
             $o = $this->locked($id);
-            if (!in_array($o->status, ['pending', 'stuffed'], true)) {
+            if ($o->status !== 'pending' || (float) $o->input_kg > 0) {
                 throw new CombinedOrderException("Order {$o->order_no} is {$o->status}.");
             }
             if ((float) $o->output_kg > 0) {
@@ -419,7 +419,10 @@ class CombinedOrders
         if ($o->status !== 'stuffed') {
             throw new CombinedOrderException("Batch {$o->batch_no} is {$o->status}" . ($o->status === 'pending' ? ': it has not been stuffed yet.' : '.'));
         }
-        $t = DB::table('idt_transfers')->where('id', $transferId)->first();
+        $t = DB::table('idt_transfers')->where('id', $transferId)->lockForUpdate()->first();
+        if (!$t || DB::table('combined_order_weighings')->where('idt_transfer_id', $transferId)->where('role', 'output')->exists()) {
+            throw new CombinedOrderException('This transfer is missing or already linked to a production order.');
+        }
         $kg = (float) $t->total_weight;
         if ($kg <= 0) {
             throw new CombinedOrderException('The weight must be more than zero.');
@@ -428,6 +431,11 @@ class CombinedOrders
             throw new CombinedOrderException("Location {$t->location_code} is not a dispatch location.");
         }
         $this->weighing($o, 'output', $transferId, $o->item_no, (string) $t->location_code, $kg, $shift, $userId);
+        $link = OrderLinks::find('stuffing_to_packing', 'combined', $id);
+        if (!$link) { OrderLinks::create('stuffing_to_packing', 'combined', $id, 'PK-IDT-'.$transferId, [$transferId], $userId); }
+        $refs = $link ? array_values(array_unique(array_merge(json_decode($link->forward_refs, true), [$transferId]))) : [$transferId];
+        DB::table('station_order_links')->where('stage', 'stuffing_to_packing')->where('source_kind', 'combined')->where('source_id', $id)
+            ->update(['forward_refs' => json_encode($refs), 'completed_at' => $last ? now() : null]);
         DB::table('idt_transfers')->where('id', $transferId)->update(['batch_linked' => true, 'updated_at' => now()]);
         $update = ['output_kg' => round((float) $o->output_kg + $kg, 5), 'updated_at' => now()];
         if ($last) {

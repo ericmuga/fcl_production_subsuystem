@@ -15,10 +15,11 @@
 @section('content')
 <div class="mrp-capture">
 @include('sausage._chopped_mass_receipts')
+@include('sausage._linked_chopping_receipts', ['linkedChopping' => $linkedChopping ?? collect()])
 
 <div class="card mb-3">
     <div class="card-body">
-        <fieldset {{ $receiptContext && ($receiptContext['source']->plan_status !== 'open' || $receiptContext['selected']->isEmpty() || $receiptContext['source']->available_kg <= 0 || $receiptContext['selected']->contains(fn($o) => in_array($o->status, ['completed', 'cancelled']))) ? 'disabled' : '' }}>
+        <fieldset {{ $receiptContext && ($receiptContext['source']->linked || $receiptContext['source']->plan_status !== 'open' || $receiptContext['selected']->isEmpty() || $receiptContext['source']->available_kg <= 0 || $receiptContext['selected']->contains(fn($o) => $o->received_once || in_array($o->status, ['completed', 'cancelled']))) ? 'disabled' : '' }}>
         <form id="form-chopping-receipts" class="form-prevent-multiple-submits" method="POST" action="{{ route('save_stuffing_weights') }}" onsubmit="saveChoppingReceipt(event)">
             @csrf
             @include('combined._optional_shift')

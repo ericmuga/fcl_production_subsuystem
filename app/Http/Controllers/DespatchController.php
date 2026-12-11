@@ -129,11 +129,14 @@ class DespatchController extends Controller
         $transfer = DB::table('idt_transfers')
             ->where('id', $request->item_id)
             ->first();
+        abort_unless($transfer, 404);
+        abort_if($transfer->received_by !== null, 409, 'This IDT has already been received and cannot be received again.');
 
         try {
             // try update
-            DB::table('idt_transfers')
+            $received = DB::table('idt_transfers')
                 ->where('id', $request->item_id)
+                ->whereNull('received_by')
                 ->update([
                     'chiller_code' => $request->chiller_code,
                     'receiver_total_crates' => $request->total_crates,
@@ -145,6 +148,7 @@ class DespatchController extends Controller
                     'with_variance' => $request->valid_match,
                     'updated_at' => now(),
                 ]);
+            abort_unless($received === 1, 409, 'This IDT was already received by another request.');
 
             $data = [
                 'product_code' => $transfer->product_code,
@@ -177,11 +181,14 @@ class DespatchController extends Controller
         $transfer = DB::table('idt_transfers')
             ->where('id', $request->item_id)
             ->first();
+        abort_unless($transfer, 404);
+        abort_if($transfer->received_by !== null, 409, 'This IDT has already been received and cannot be received again.');
 
         try {
             // try update
-            DB::table('idt_transfers')
+            $received = DB::table('idt_transfers')
                 ->where('id', $request->item_id)
+                ->whereNull('received_by')
                 ->update([
                     'chiller_code' => $request->chiller_code,
                     'receiver_total_pieces' => $request->f_no_of_pieces,
@@ -190,6 +197,7 @@ class DespatchController extends Controller
                     'with_variance' => $request->valid_match,
                     'updated_at' => now(),
                 ]);
+            abort_unless($received === 1, 409, 'This IDT was already received by another request.');
 
                 $data = [
                     'product_code' => $transfer->product_code,
