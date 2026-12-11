@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "9ef55c17be0edef27eb5ed85ee6f4ab3",
+    "content-hash": "2681c29158de723fb82f7ac85caea73f",
     "packages": [
         {
             "name": "brian2694/laravel-toastr",
@@ -9827,7 +9827,7 @@
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
-        "php": ">=8.3 <8.6"
+        "php": ">=8.3 <8.7"
     },
     "platform-dev": {},
     "plugin-api-version": "2.6.0"

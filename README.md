@@ -9,16 +9,14 @@
 
 ## Runtime and Laravel upgrade
 
-This application uses Laravel 13, Tinker 3, PHPUnit 12, and PHP 8.3–8.5. PHP 8.6 is excluded by the Composer PHP constraint pending framework and dependency support.
+This application uses Laravel 13, Tinker 3, and PHPUnit 12. The local WMS web workers use PHP 8.6; PHP 8.3–8.5 remain available for Composer operations. PHP 8.6 passes the application tests, but the installed `ezyang/htmlpurifier` dependency still excludes PHP 8.6 in its package metadata, so Composer platform checks on PHP 8.6 report that incompatibility. Resolve dependencies using PHP 8.3 until that package adds PHP 8.6 support.
 
-On this Windows workstation, select the installed PHP 8.3 executable for the current PowerShell session before running Composer, Artisan, or workers:
+On this Windows workstation, run Composer with PHP 8.3 and Artisan with PHP 8.6:
 
 ```powershell
-$env:Path = 'C:\php-8.3.6-nts-Win32-vs16-x64;' + $env:Path
-php -v
-composer install
-php artisan --version
-php artisan serve
+& 'C:\php-8.3.6-nts-Win32-vs16-x64\php.exe' 'C:\ProgramData\ComposerSetup\bin\composer.phar' install
+& 'C:\php-8.6.0-Win32-vs18-x64\php.exe' artisan --version
+& 'C:\php-8.6.0-Win32-vs18-x64\php.exe' artisan serve
 ```
 
 Configure IIS/Nginx and background workers to use a supported PHP version as well. After deploying the updated dependencies, clear configuration, route, and compiled view caches with `php artisan config:clear`, `php artisan route:clear`, and `php artisan view:clear`, then restart long-running workers using the normal service procedure. The upgrade retains the existing application structure and does not require database migrations.
@@ -34,6 +32,10 @@ The production-plan integration tests use `phpunit.integration.xml`, which reads
 ```powershell
 php vendor/phpunit/phpunit/phpunit -c phpunit.integration.xml
 ```
+
+## WMS data refresh
+
+Local SQL Server data refresh tooling is excluded from Git because it contains deployment-specific details. When installed, use its local README for configuration and progress commands. The source remains read-only.
 
 ## Demand forecast conversion
 

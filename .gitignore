@@ -8,6 +8,26 @@
 /vendor
 .env
 .env.backup
+# Local environment variants may contain credentials; retain the blank template.
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Deployment topology, proxy patches, and machine-specific operations.
+/tools/nginx/
+/tools/node-proxy/
+/tools/wms-data-sync/
+
+# Private keys, certificate bundles, and local secret configuration.
+*.key
+*.pem
+*.pfx
+*.p12
+*.crt
+*.cer
+*.local
 .phpunit.result.cache
 docker-compose.override.yml
 Homestead.json
