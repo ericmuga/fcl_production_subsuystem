@@ -129,6 +129,44 @@ class MrpStationCaptureTest extends TestCase
         $this->assertSame([], $service->execution('2026-12-11', '2026-12-11', null, 'JPACK'));
     }
 
+    public function test_stuffing_yield_follows_planned_receipts_and_allocated_partial_output(): void
+    {
+        Schema::create('generated_production_orders', function (Blueprint $t) {
+            foreach (['transaction_date', 'process', 'weighed_item', 'batch_no', 'packed_item', 'line_type', 'item_no', 'location_code'] as $c) { $t->string($c)->nullable(); }
+            $t->integer('idt_transfer_id')->nullable(); $t->decimal('net_weight'); $t->decimal('quantity');
+        });
+        DB::table('items')->insert(['code' => 'JPACK', 'description' => 'Packed product']);
+        $this->plan('PACK', 'Packing', '2026-12-14');
+        foreach ([100, 100, 40, 0] as $i => $kg) {
+            $id = DB::table('upstream_orders')->insertGetId(['process' => 'Stuffing', 'source_key' => 'fixture:'.$i,
+                'plan_no' => 'PACK', 'workdate' => '2026-12-14', 'item_no' => 'FILLED', 'recipe_code' => 'R',
+                'batch_no' => 'B'.$i, 'batch_codes' => '[]', 'planned_kg' => 80, 'input_kg' => $kg,
+                'status' => 'in_progress', 'created_by' => 1]);
+            if ($i < 2) {
+                foreach ([60, 15.5] as $n => $output) {
+                    DB::table('packing_plan_transfers')->insert(['plan_no' => 'PACK', 'transfer_id' => $n + 1,
+                        'incoming_kind' => 'local', 'incoming_id' => $id, 'batch_codes' => '[]',
+                        'quantity_kg' => $output, 'created_at' => '2026-12-11 12:00:00']);
+                }
+            }
+        }
+        $service = new \App\Services\BcPlans\PlanReports();
+        $rows = $service->yields('2026-12-14', '2026-12-14', '2055', 'JPACK', 'stuffing', true);
+        $this->assertCount(1, $rows);
+        $r = $rows[0];
+        $this->assertSame('2026-12-14', $r['date']);
+        $this->assertEquals(3, $r['batches']);
+        $this->assertEquals(240, $r['input_kg']);
+        $this->assertEquals(200, $r['measured_in_kg']);
+        $this->assertEquals(151, $r['output_kg']);
+        $this->assertEquals(75.5, $r['yield']);
+        $this->assertEquals(1, $r['waiting']);
+        $this->assertEquals(40, $r['waiting_kg']);
+        $this->assertNull($r['recipe_yield']);
+        $this->assertSame([], $service->yields('2026-12-11', '2026-12-11', null, null, 'stuffing'));
+        $this->assertSame([], $service->yields('2026-12-14', '2026-12-14', 'OTHER', null, 'stuffing'));
+    }
+
     private function plan(string $no, string $process = 'Chopping', string $date = '2026-12-11', string $status = 'open'): void
     {
         DB::table('bc_plan_orders')->insert(['plan_no' => $no, 'process' => $process, 'item_no' => $process === 'Packing' ? 'JPACK' : 'GMASS',

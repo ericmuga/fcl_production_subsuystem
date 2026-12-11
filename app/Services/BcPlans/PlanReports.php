@@ -336,6 +336,23 @@ class PlanReports
         foreach ($batches as $k => $b) {
             $out[] = self::yieldEntry('stuffing', $b['date'], $b['item'], $b['loc'], 1, $b['in'], $dispatched[$k] ?? 0.0, $b['recipe'], true);
         }
+        // Planned station receipts do not create legacy generated-production rows.
+        // Follow their explicit allocation links rather than matching reusable floor
+        // batch numbers or using the physical transfer's capture date.
+        if (Schema::hasTable('upstream_orders') && Schema::hasTable('packing_plan_transfers')) {
+            $packed = DB::table('packing_plan_transfers')->where('incoming_kind', 'local')
+                ->groupBy('incoming_id')->select('incoming_id', DB::raw('SUM(quantity_kg) AS kg'));
+            $orders = DB::table('upstream_orders AS o')
+                ->join('bc_plan_orders AS p', 'p.plan_no', '=', 'o.plan_no')
+                ->leftJoinSub($packed, 'packed', fn($join) => $join->on('packed.incoming_id', '=', 'o.id'))
+                ->where('o.process', 'Stuffing')->where('o.input_kg', '>', 0)
+                ->whereBetween('o.workdate', [$from, $to])
+                ->get(['o.workdate', 'o.input_kg', 'p.item_no', 'p.location_code', 'packed.kg']);
+            foreach ($orders as $o) {
+                $out[] = self::yieldEntry('stuffing', substr($o->workdate, 0, 10), $o->item_no,
+                    (string) $o->location_code, 1, (float) $o->input_kg, (float) ($o->kg ?? 0), null, true);
+            }
+        }
         return $out;
     }
 

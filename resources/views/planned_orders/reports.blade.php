@@ -75,7 +75,7 @@
         </div>
         <p class="small text-muted">Weighed output against weighed input, added up over every batch in the period: the per-batch yield of the harmonize and combined order pages, aggregated.
             <strong>Chopping → stuffing</strong>: kg chopped against kg of that mass weighed into stuffing (chopping's own output line is the sum of its inputs, not weighed); a mass not stuffed at the stuffing station has no yield.
-            <strong>Stuffing → dispatch</strong>: per floor batch and product, kg stuffed against kg transferred to dispatch (made up to a week after the period), beside the recipe yield the batch orders expect.
+            <strong>Stuffing → dispatch</strong>: kg received into stuffing against linked packing transfers, grouped by the planned batch workdate. Legacy batches match floor batch and product to dispatch transfers made up to a week after the period. Recipe yield is shown where batch orders provide it.
             <strong>Combined orders</strong>: weighed input against weighed output of closed orders.
             Batches without output yet are left out of the yield; the lowest and highest batch show batches whose transfers to dispatch do not match what was stuffed. Over a short period, mass chopped one day and stuffed the next makes daily chopping yields swing.</p>
     @elseif($view === 'execution')
