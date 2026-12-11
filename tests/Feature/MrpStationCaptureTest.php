@@ -237,7 +237,7 @@ class MrpStationCaptureTest extends TestCase
         $controller = new CombinedOrderController(new CombinedOrders());
         $method = new \ReflectionMethod($controller, 'station');
         [$query, $filter] = $method->invoke($controller, Request::create('/', 'GET', ['workdate' => '2026-12-10', 'status' => 'cancelled']), 'stuffing');
-        $this->assertSame(['planned' => 1, 'in_progress' => 0, 'completed' => 2, 'cancelled' => 1], $filter['stats']);
+        $this->assertSame(['planned' => 1, 'in_progress' => 1, 'completed' => 1, 'cancelled' => 1], $filter['stats']);
         $this->assertSame(['cancelled'], $query->get()->pluck('plan_no')->all());
         $html = view('combined._station_stats', ['filter' => $filter, 'station' => 'stuffing'])->render();
         $this->assertStringContainsString('Backdated order', $html);

@@ -15,7 +15,7 @@ Sausage packing plans open the existing `/sausage/create-idt` transfer form with
 
 Saving completes the selected incoming stuffing orders and their WMS batch statuses by default. Tick “More transfers to come” for a partial entry that keeps them open. The product, batch ownership and weight are checked on the server; output weight is recalculated from crate counts and item unit weight. The selected incoming batch references remain linked to the saved transfer, and posted batches cannot be reused. The registry on a planned packing form shows that plan's transfers.
 
-The four counters at the top use the selected workdate before applying a status filter. Click one to see that status. Generated stuffing orders remain in progress after weighing until the packing transfer completes them. The original combined stuffing counter still marks its weighing step done when input is captured. Cancelled and completed orders remain visible and reject further capture. Stuffing may accept more input until packing starts.
+The four counters at the top use the selected workdate before applying a status filter. Click one to see that status. Stuffing orders remain in progress after weighing until the packing transfer completes them. Cancelled and completed orders remain visible and reject further capture. Stuffing may accept more input until packing starts.
 
 Stuffing and packing share one combined BOM by default (`COMBINED_ORDERS=true`). An explicit environment override is still respected. The new migration defaults an existing one-batch grouping to two batches; the existing combination controls can still change this. Started orders keep their grouping. Existing recipe preparation, plan sync and WMS batch preparation remain prerequisites.
 
