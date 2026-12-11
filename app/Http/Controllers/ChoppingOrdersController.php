@@ -27,8 +27,8 @@ class ChoppingOrdersController extends Controller
 
     public function attach(Request $request, int $id, ChoppingOrders $orders)
     {
-        $data = $request->validate(['plan' => 'required|string|max:50', 'template' => 'required|string|max:50', 'workdate' => 'required|date_format:Y-m-d']);
-        $choice = $orders->choices($data['workdate'], $request->boolean('derive'))->first(fn($c) => $c->plan_no === $data['plan'] && $c->template === $data['template']);
+        $data = $request->validate(['plan' => 'required|string|max:50', 'template' => 'required|string|max:50', 'workdate' => 'required|date_format:Y-m-d', 'upstream' => 'nullable|integer']);
+        $choice = $orders->choices($data['workdate'], $request->boolean('derive'))->first(fn($c) => $c->plan_no === $data['plan'] && $c->template === $data['template'] && (int) ($c->upstream_order_id ?? 0) === $request->integer('upstream'));
         abort_unless($choice && in_array($choice->state, ['planned', 'in_progress']), 422, 'Select an unposted plan.');
         DB::transaction(function () use ($data, $id) {
             $plan = DB::table('bc_plan_orders')->where('plan_no', $data['plan'])->lockForUpdate()->first();
@@ -36,7 +36,10 @@ class ChoppingOrdersController extends Controller
             $run = DB::table('choppings')->where('id', $id)->lockForUpdate()->first();
             abort_unless($run && !$run->plan_order_no && (int) $run->status === 0
                 && str_starts_with($run->chopping_id, $data['template'].'-'), 409, 'This run is already linked, posted, or uses another template.');
-            DB::table('choppings')->where('id', $id)->update(['plan_order_no' => $data['plan'], 'workdate' => $data['workdate'], 'updated_at' => now()]);
+            DB::table('choppings')->where('id', $id)->update(['plan_order_no' => $data['plan'], 'workdate' => $data['workdate'], 'upstream_order_id' => $data['upstream'] ?? null, 'updated_at' => now()]);
+            if (!empty($data['upstream'])) {
+                DB::table('upstream_orders')->where('id', $data['upstream'])->update(['status' => 'in_progress', 'updated_at' => now()]);
+            }
         });
         return redirect()->route('chopping_weigh', $data + ['derive' => (int) $request->boolean('derive')]);
     }

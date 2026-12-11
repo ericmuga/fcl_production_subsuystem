@@ -16,6 +16,7 @@
 @csrf
 <input type="hidden" name="plan" value="{{ $selectedPlan->plan_no }}"><input type="hidden" name="template" value="{{ $selectedPlan->template }}">
 <input type="hidden" name="workdate" value="{{ $workdate }}"><input type="hidden" name="derive" value="{{ (int) $derive }}">
+<input type="hidden" name="upstream" value="{{ $selectedPlan->upstream_order_id ?? '' }}">
 <button class="btn btn-outline-primary">Attach existing open run {{ $legacy->chopping_id }} to this plan</button>
 </form>
 @endforeach
@@ -553,7 +554,7 @@
 
         axios.get('/v2/chopping/fetch-products', {
                 params: {
-                    template_no: templateNo, plan: @json($selectedPlan->plan_no)
+                    template_no: templateNo, plan: @json($selectedPlan->plan_no), upstream: @json($selectedPlan->upstream_order_id ?? null)
                 }
             })
             .then(response => {
@@ -587,7 +588,7 @@
 
         axios.get('/v2/chopping/fetch-open-runs', {
                 params: {
-                    template_no: templateNo, plan: @json($selectedPlan->plan_no)
+                    template_no: templateNo, plan: @json($selectedPlan->plan_no), upstream: @json($selectedPlan->upstream_order_id ?? null)
                 }
             })
             .then(response => {
@@ -662,7 +663,8 @@
                 template_no: truncatedTemplateNo,
                 plan: @json($selectedPlan->plan_no),
                 workdate: @json($workdate),
-                derive: @json((int) $derive)
+                derive: @json((int) $derive),
+                upstream: @json($selectedPlan->upstream_order_id ?? null)
             })
             .then(response => {
                 // console.log(response);

@@ -8,6 +8,6 @@
            href="{{ route('combined_'.$station, ['workdate' => $filter['workdate'], 'area' => $filter['area'], 'status' => $state]) }}">{{ $label }} <strong>{{ $filter['stats'][$state] }}</strong></a>
     @endforeach
     <a class="btn btn-link" href="{{ route('combined_'.$station, ['workdate' => $filter['workdate'], 'area' => $filter['area']]) }}">All statuses</a>
-    <a class="btn btn-link" href="{{ route('chopping_orders', ['workdate' => $filter['workdate'], 'derive' => 1]) }}">Derive chopping requirements from packing BOMs</a>
+    <a class="btn btn-link" href="{{ route('chopping_orders', ['workdate' => $filter['workdate']]) }}">Chopping orders</a>
     </div>
 </div></div>

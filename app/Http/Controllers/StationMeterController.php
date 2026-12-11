@@ -15,16 +15,17 @@ class StationMeterController extends Controller
 
     public function save(Request $request, string $station, int $id)
     {
-        abort_unless(in_array($station, ['stuffing', 'packing', 'chopping'], true), 404);
+        abort_unless(in_array($station, ['stuffing', 'packing', 'chopping', 'stuff_up', 'pack_up'], true), 404);
         $data = $request->validate([
             'machine' => 'required|string|max:50',
             'starting_value' => 'nullable|required_with:ending_value|numeric|min:0',
             'ending_value' => 'nullable|numeric|min:0|gte:starting_value',
         ]);
         DB::transaction(function () use ($request, $station, $id, $data) {
-            $order = DB::table($station === 'chopping' ? 'choppings' : 'combined_orders')->where('id', $id)->lockForUpdate()->first();
+            $local = in_array($station, ['stuff_up', 'pack_up']);
+            $order = DB::table($local ? 'upstream_orders' : ($station === 'chopping' ? 'choppings' : 'combined_orders'))->where('id', $id)->lockForUpdate()->first();
             abort_unless($order, 404);
-            abort_if($station === 'chopping' ? (int) $order->status !== 0 : in_array($order->status, ['closed', 'cancelled']), 409, 'This order is already posted or cancelled.');
+            abort_if($station === 'chopping' ? (int) $order->status !== 0 : in_array($order->status, ['closed', 'completed', 'cancelled']), 409, 'This order is already posted or cancelled.');
             $plan = $station === 'chopping' ? $order->plan_order_no : $order->plan_no;
             $planStatus = DB::table('bc_plan_orders')->where('plan_no', $plan)->value('status');
             abort_if(!$planStatus || in_array($planStatus, ['closed', 'withdrawn', 'cancelled']), 409, 'This plan is no longer available for capture.');

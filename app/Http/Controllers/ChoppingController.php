@@ -374,12 +374,13 @@ class ChoppingController extends Controller
             return redirect()->route('chopping_orders', compact('workdate') + ['derive' => (int) $derive]);
         }
         $choices = (new \App\Services\Combined\ChoppingOrders())->choices($workdate, $derive);
-        $selectedPlan = $choices->first(fn($c) => $c->plan_no === $request->plan && $c->template === $request->template);
+        $selectedPlan = $choices->first(fn($c) => $c->plan_no === $request->plan && $c->template === $request->template && (int) ($c->upstream_order_id ?? 0) === $request->integer('upstream'));
         abort_unless($selectedPlan, 404);
         $stats = $choices->countBy('state');
         $status = 'all';
         $title = 'Chopping — '.$selectedPlan->plan_no;
         $meterRuns = DB::table('choppings')->where('plan_order_no', $selectedPlan->plan_no)
+            ->where('upstream_order_id', $selectedPlan->upstream_order_id ?? null)
             ->where('chopping_id', 'like', $selectedPlan->template.'-%')->orderByDesc('id')->get();
         $unlinkedRuns = DB::table('choppings')->whereNull('plan_order_no')->where('status', 0)
             ->whereDate('created_at', today())->where('chopping_id', 'like', $selectedPlan->template.'-%')->get();
@@ -411,15 +412,21 @@ class ChoppingController extends Controller
         ]);
 
         $choice = (new \App\Services\Combined\ChoppingOrders())->choices($request->workdate, $request->boolean('derive'))
-            ->first(fn($c) => $c->plan_no === $request->plan && $c->template === $request->template_no);
+            ->first(fn($c) => $c->plan_no === $request->plan && $c->template === $request->template_no && (int) ($c->upstream_order_id ?? 0) === $request->integer('upstream'));
         abort_unless($choice && in_array($choice->state, ['planned', 'in_progress']), 422, 'Select an unposted chopping plan first.');
         try {
             $templateNo = $request->input('template_no');
 
-            $choppingId = DB::transaction(function () use ($request, $templateNo) {
+            $choppingId = DB::transaction(function () use ($request, $templateNo, $choice) {
                 DB::table('template_header')->where('template_no', $templateNo)->lockForUpdate()->first();
                 $plan = DB::table('bc_plan_orders')->where('plan_no', $request->plan)->lockForUpdate()->first();
                 abort_unless($plan && !in_array($plan->status, ['closed', 'withdrawn', 'cancelled']), 409);
+                if (!empty($choice->upstream_order_id)) {
+                    $local = DB::table('upstream_orders')->where('id', $choice->upstream_order_id)->lockForUpdate()->first();
+                    abort_unless($local && in_array($local->status, ['planned', 'in_progress']), 409);
+                    abort_if(DB::table('choppings')->where('upstream_order_id', $local->id)->where('status', 0)->exists(), 409, 'Resume the open run for these batches.');
+                    DB::table('upstream_orders')->where('id', $local->id)->update(['status' => 'in_progress', 'updated_at' => now()]);
+                }
                 // Get the count of existing runs for the same template_no and date
                 $count = DB::table('choppings')
                             ->where('chopping_id', 'LIKE', $templateNo . '%')
@@ -434,6 +441,7 @@ class ChoppingController extends Controller
                 $rowId = DB::table('choppings')->insertGetId([
                     'chopping_id' => $choppingId,
                     'plan_order_no' => $request->plan,
+                    'upstream_order_id' => $choice->upstream_order_id ?? null,
                     'workdate' => $request->workdate,
                     'created_at' => now(),
                     'updated_at' => now(),
@@ -473,6 +481,7 @@ class ChoppingController extends Controller
         $runs = DB::table('choppings')
                     ->where('status', 0)
                     ->where('plan_order_no', $request->input('plan'))
+                    ->where('upstream_order_id', $request->filled('upstream') ? $request->integer('upstream') : null)
                     ->whereBetween('created_at', [$todayStart, $allowanceEnd])
                     ->where('chopping_id', 'LIKE', $templateNo . '%')
                     ->orderBy('id')
@@ -557,6 +566,12 @@ class ChoppingController extends Controller
 
                 $outputKg = $this->insertOutputItem($request, $chopping_id, $todayStart, $allowanceEnd);
                 DB::table('choppings')->where('chopping_id', $request->complete_run_number)->whereBetween('created_at', [$todayStart, $allowanceEnd])->update(['output_kg' => $outputKg]);
+                $run = DB::table('choppings')->where('chopping_id', $request->complete_run_number)->whereBetween('created_at', [$todayStart, $allowanceEnd])->first();
+                if ($run->upstream_order_id) {
+                    $local = DB::table('upstream_orders')->where('id', $run->upstream_order_id)->lockForUpdate()->first();
+                    $total = DB::table('choppings')->where('upstream_order_id', $local->id)->sum('output_kg');
+                    DB::table('upstream_orders')->where('id', $local->id)->update(['output_kg' => $total, 'status' => $total >= $local->planned_kg - 0.005 ? 'completed' : 'in_progress', 'updated_at' => now()]);
+                }
             });
 
             if (CombinedOrders::enabled()) {

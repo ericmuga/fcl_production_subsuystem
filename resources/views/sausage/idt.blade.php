@@ -19,10 +19,16 @@
 @endsection
 
 @section('content')
-<div id="toggle_collapse" class="collapse">
+@if($packingContext ?? null) @include('sausage._planned_packing') @endif
+<div id="toggle_collapse" class="collapse {{ ($packingContext ?? null) ? 'show' : '' }}">
+<fieldset {{ ($packingContext ?? null) && ($packingContext['plan']->status !== 'open' || $packingContext['chosen']->isEmpty() || $packingContext['chosen']->contains(fn($o) => in_array($o->status, ['completed', 'cancelled', 'planned']))) ? 'disabled' : '' }}>
     <form id="form-save-batch" class="form-prevent-multiple-submits" action="{{ route('save_idt') }}"
         method="post">
         @csrf
+        @if($packingContext ?? null)
+        <input type="hidden" name="plan_no" value="{{ $packingContext['plan']->plan_no }}">
+        @foreach($packingContext['selected'] as $incomingKey)<input type="hidden" name="incoming[]" value="{{ $incomingKey }}">@endforeach
+        @endif
         <div class="card-group">
             <div class="card">
                 <div class="card-body" style="">
@@ -162,7 +168,7 @@
                                         readonly>
                                 </div>
                                 <div class="col-sm-6">
-                                    <input type="number" class="form-control" value="" id="batch_no" name="batch_no"
+                                    <input type="{{ ($packingContext ?? null) ? 'hidden' : 'number' }}" class="form-control" value="" id="batch_no" name="batch_no"
                                         required placeholder="">
                                 </div>
                             </div>
@@ -190,7 +196,7 @@
                             <div id="sb_message" class="mt-2 font-weight-bold"></div>
                         </div>
                     </div>
-                    @if(config('combined.enabled'))
+                    @if(config('combined.enabled') || ($packingContext ?? null))
                     <div class="form-check mt-3">
                         <input type="checkbox" class="form-check-input" id="more_transfers" name="more_transfers" value="1">
                         <label class="form-check-label" for="more_transfers">More transfers to come for this batch (keep its production order open)</label>
@@ -206,6 +212,7 @@
         </div>
         <input type="hidden" name="location_code" id="location_code" value="3535">
     </form>
+    </fieldset>
     <div id="loading" class="collapse">
         <div class="row d-flex justify-content-center">
             <div class="spinner-border" role="status">
@@ -417,6 +424,12 @@
         $('.incomplete_pieces').hide();
 
         setProductionDate() //set production date default
+        if (window.plannedPackingContext) {
+            $('#batch').val(window.plannedPackingContext.batch);
+            $('#batch_no').val('0').prop('readonly', true);
+            $('#prod_date').prop('readonly', true);
+            setTimeout(() => { $('#product').val(@json($packingContext['plan']->item_no ?? null)).trigger('change'); }, 0);
+        }
 
         $('.form-prevent-multiple-submits').on('submit', function () {
             $(".btn-prevent-multiple-submits").attr('disabled', true);
@@ -578,6 +591,7 @@
     }
 
     const validateProductionDate = () => {
+        if (window.plannedPackingContext) return true;
         let status = true;
 
         let selected_date = $('#prod_date').val();
@@ -669,6 +683,7 @@
     }
 
     const getBatchNo = (prod_date) => {
+        if (window.plannedPackingContext) return;
 
         const url = '/sausage-get-batchno-axios'
 
@@ -972,6 +987,7 @@
     }
 
     const setProductionDate = () => {
+        if (window.plannedPackingContext) { $('#prod_date').val(window.plannedPackingContext.date); return; }
         let dateToday = new Date()
 
         // Format the date as "DD/MM/YYYY"

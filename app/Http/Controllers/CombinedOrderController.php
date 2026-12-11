@@ -68,6 +68,11 @@ class CombinedOrderController extends Controller
                 $filter['stats'][$plan->capture_state]++;
             }
         }
+        if ($station === 'stuffing') {
+            foreach ((new \App\Services\Combined\UpstreamOrders())->listing('Stuffing', $filter['workdate']) as $o) {
+                $filter['stats'][$o->status]++;
+            }
+        }
         $state = \App\Services\Combined\StationState::sql($station);
         $query->when($filter['status'] !== 'all', fn($q) => $q->whereRaw("($state) = ?", [$filter['status']]));
         return [$query, $filter];
@@ -91,6 +96,8 @@ class CombinedOrderController extends Controller
         $this->orders->plan();
         $title = 'Stuffing Station';
         [$query, $filter] = $this->station($request, 'stuffing');
+        $upstreamStuffing = (new \App\Services\Combined\UpstreamOrders())->listing('Stuffing', $filter['workdate'])
+            ->filter(fn($o) => $filter['status'] === 'all' || $o->status === $filter['status']);
         $filter['total'] = (clone $query)->count();
         $list = $query
             ->orderByRaw("CASE o.status WHEN 'stuffed' THEN 0 ELSE 1 END")
@@ -101,7 +108,7 @@ class CombinedOrderController extends Controller
         $scale = DB::table('scale_configs')->where('section', 'stuffing')->first();
         $vessels = PlanWeighingController::vesselsFor('Stuffing');
         $defaultTare = (float) ($scale->tareweight ?? 40);
-        return view('combined.stuffing', $this->shared() + compact('title', 'list', 'order', 'filter', 'weighings', 'alternatives', 'scale', 'vessels', 'defaultTare'));
+        return view('combined.stuffing', $this->shared() + compact('title', 'list', 'order', 'filter', 'weighings', 'alternatives', 'scale', 'vessels', 'defaultTare', 'upstreamStuffing'));
     }
 
     private function weighings(int $orderId, string $role)
@@ -163,6 +170,13 @@ class CombinedOrderController extends Controller
 
     public function packing(Request $request)
     {
+        if ($request->filled('order')) {
+            $selected = DB::table('combined_orders')->where('id', $request->integer('order'))->first();
+            abort_unless($selected, 404);
+            if (DB::table('combined_recipes')->where('code', $selected->recipe_code)->value('packed_from') === '2055') {
+                return redirect()->route('sausage_idt', ['plan' => $selected->plan_no, 'incoming' => ['combined:'.$selected->id]]);
+            }
+        }
         $this->orders->plan();
         $title = 'Packing Station';
         [$query, $filter] = $this->station($request, 'packing');

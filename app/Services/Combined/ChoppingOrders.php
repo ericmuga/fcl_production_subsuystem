@@ -32,6 +32,7 @@ class ChoppingOrders
                 }
                 $template = DB::table('template_lines')->where('type', 'Output')->where('item_code', $mass)->orderBy('template_no')->value('template_no');
                 $runs = DB::table('choppings')->where('plan_order_no', $plan->plan_no)
+                    ->when(\Illuminate\Support\Facades\Schema::hasColumn('choppings', 'upstream_order_id'), fn($q) => $q->whereNull('upstream_order_id'))
                     ->where('chopping_id', 'like', $template.'-%')->get();
                 $state = in_array($plan->status, ['cancelled', 'withdrawn']) ? 'cancelled'
                     : ($plan->status === 'closed' || ($qty > 0 && $runs->sum('output_kg') >= $qty) ? 'completed'
@@ -39,6 +40,12 @@ class ChoppingOrders
                 $rows->push((object) ['plan_no' => $plan->plan_no, 'item_no' => $mass, 'quantity' => $qty,
                     'template' => $template, 'state' => $state, 'derived' => $process !== 'Chopping', 'runs' => $runs->count()]);
             }
+        }
+        foreach ((new UpstreamOrders())->listing('Chopping', $date) as $o) {
+            $runs = DB::table('choppings')->where('upstream_order_id', $o->id)->count();
+            $rows->push((object) ['plan_no' => $o->plan_no, 'item_no' => $o->item_no, 'quantity' => max(0, $o->planned_kg - $o->output_kg),
+                'template' => $o->recipe_code, 'state' => $o->status, 'derived' => true, 'runs' => $runs,
+                'upstream_order_id' => $o->id, 'batch_codes' => json_decode($o->batch_codes, true)]);
         }
         return $rows;
     }

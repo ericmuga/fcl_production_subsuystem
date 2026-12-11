@@ -213,7 +213,7 @@ class SausageController extends Controller
         }
     }
 
-    public function getIdt(Helpers $helpers, $filter = null)
+    public function getIdt(Request $request, Helpers $helpers, $filter = null)
     {
         // dd('dgfhg');
 
@@ -237,11 +237,19 @@ class SausageController extends Controller
             ->leftJoin('items', 'idt_transfers.product_code', '=', 'items.code')
             ->leftJoin('users', 'idt_transfers.received_by', '=', 'users.id')
             ->select('idt_transfers.*', 'items.description as product', 'items.qty_per_unit_of_measure', 'items.unit_count_per_crate', 'users.username')
-            ->whereDate('idt_transfers.created_at', today())
+            ->when($request->filled('plan'), fn($q) => $q->whereIn('idt_transfers.id', DB::table('packing_plan_transfers')->where('plan_no', $request->input('plan'))->select('transfer_id')),
+                fn($q) => $q->whereDate('idt_transfers.created_at', today()))
             ->orderBy('idt_transfers.created_at', 'DESC')
             ->get();
 
-        return view('sausage.idt', compact('title', 'filter', 'transfer_lines', 'items', 'helpers'));
+        $packingContext = null;
+        if ($request->filled('plan')) {
+            $request->validate(['plan' => 'required|string|max:50', 'incoming' => 'nullable|array', 'incoming.*' => 'string|max:60']);
+            $packingContext = (new \App\Services\Combined\PackingTransferCapture())->context($request->plan, $request->input('incoming', []));
+            $items = $items->where('code', $packingContext['plan']->item_no);
+            $title = 'Planned Packing Transfer';
+        }
+        return view('sausage.idt', compact('title', 'filter', 'transfer_lines', 'items', 'helpers', 'packingContext'));
     }
 
     public function getItemDetails(Request $request)
@@ -313,6 +321,22 @@ class SausageController extends Controller
 
     public function saveTransfer(Request $request, Helpers $helpers)
     {
+        if ($request->filled('plan_no')) {
+            $data = $request->validate([
+                'plan_no' => 'required|string|max:50', 'incoming' => 'required|array|min:1|max:10', 'incoming.*' => 'required|string|distinct|max:60',
+                'chiller_code' => 'required|string|max:50', 'for_export' => 'required|in:0,1',
+                'total_crates' => 'required|integer|min:1', 'full_crates' => 'required|integer|min:0|lte:total_crates',
+                'incomplete_pieces' => 'nullable|integer|min:0', 'unit_crate_count' => 'nullable|integer|min:1',
+                'desc' => 'nullable|required_if:for_export,1|string|max:100', 'order_no' => 'nullable|required_if:for_export,1|string|max:50',
+                'more_transfers' => 'nullable|boolean',
+            ]);
+            $result = (new \App\Services\Combined\PackingTransferCapture())->save($data, Auth::id());
+            if ($result['combined'] && $result['combined']->status === 'closed') {
+                app(CombinedOrders::class)->send($result['combined'], Auth::user()->username ?? null);
+            }
+            return redirect()->route('sausage_idt', ['plan' => $data['plan_no']])->with('packing_saved',
+                $result['completed'] ? 'Transfer saved. Selected incoming stuffing orders completed.' : 'Transfer saved. Selected stuffing orders remain open for more transfers.');
+        }
         // dd($request->all());
         $validator = Validator::make($request->all(), [
             'crates_valid' => 'required|boolean',

@@ -199,6 +199,9 @@ Route::post('/sausage/harmonize/plan', [\App\Http\Controllers\StuffingHarmonizeC
 
 /*-------------Combined orders: stuffing -> packing as one order (config/combined.php)------------------ */
 Route::post('/station-meter/{station}/{id}', [\App\Http\Controllers\StationMeterController::class, 'save'])->whereNumber('id')->name('station_meter_save');
+Route::post('/upstream-orders/generate/{process}', [\App\Http\Controllers\UpstreamOrderController::class, 'generate'])->name('upstream_generate');
+Route::get('/upstream-orders/stuffing', [\App\Http\Controllers\UpstreamOrderController::class, 'stuffing'])->name('upstream_stuffing');
+Route::post('/upstream-orders/stuffing', [\App\Http\Controllers\UpstreamOrderController::class, 'weigh'])->name('upstream_weigh');
 Route::get('/chopping/planned-orders', [\App\Http\Controllers\ChoppingOrdersController::class, 'index'])->name('chopping_orders');
 Route::post('/chopping/planned-orders/attach/{id}', [\App\Http\Controllers\ChoppingOrdersController::class, 'attach'])->whereNumber('id')->name('chopping_attach_plan');
 Route::prefix('combined')->group(function () {

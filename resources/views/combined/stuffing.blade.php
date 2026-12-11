@@ -6,6 +6,7 @@
 
 @section('content')
 @include('combined._station_stats', ['station' => 'stuffing'])
+@include('combined._upstream_generation', ['generationProcess' => 'stuffing', 'generationDate' => $filter['workdate']])
 @if($order)
 @include('combined._capture_context', ['station' => 'stuffing'])
 @include('combined._meter', ['meterStation' => 'stuffing', 'meterOrder' => $order, 'meterPlan' => $order->plan_no, 'meterLocked' => in_array($order->status, ['closed', 'cancelled'])])
@@ -69,6 +70,7 @@
 @endif
 @unless($order)
 @include('combined._parts', ['part' => 'orders', 'station' => 'stuffing'])
+@include('combined._upstream_stuffing_list')
 @endunless
 @endsection
 

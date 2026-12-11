@@ -35,7 +35,10 @@ class MrpStationCaptureTest extends TestCase
             $t->decimal('planned_qty')->default(100);
         });
         Schema::create('template_header', function (Blueprint $t) { $t->id(); $t->string('template_no'); });
-        Schema::create('bc_plan_batches', function (Blueprint $t) { $t->string('plan_no'); $t->string('wms_status'); });
+        Schema::create('bc_plan_batches', function (Blueprint $t) {
+            $t->id(); $t->string('plan_no'); $t->string('wms_status'); $t->string('batch_code')->nullable();
+            $t->integer('batch_no')->default(1); $t->decimal('quantity_base')->default(80); $t->string('wms_order_no')->nullable(); $t->timestamps();
+        });
         Schema::create('template_lines', function (Blueprint $t) {
             $t->id(); $t->string('template_no'); $t->string('item_code'); $t->string('type');
         });
@@ -43,7 +46,7 @@ class MrpStationCaptureTest extends TestCase
             $t->id(); $t->string('chopping_id'); $t->string('plan_order_no')->nullable(); $t->date('workdate')->nullable();
             $t->integer('user_id')->nullable(); $t->integer('status')->default(0); $t->decimal('output_kg')->nullable(); $t->timestamps();
         });
-        Schema::create('items', function (Blueprint $t) { $t->string('code'); $t->string('description'); });
+        Schema::create('items', function (Blueprint $t) { $t->string('code'); $t->string('description'); $t->string('barcode')->nullable(); $t->boolean('blocked')->default(false); $t->decimal('qty_per_unit_of_measure')->default(1); $t->integer('unit_count_per_crate')->default(10); });
         Schema::create('station_recipes', function (Blueprint $t) {
             $t->id();
             foreach (['process', 'recipe', 'output_item', 'output_item_location', 'output_item_dec', 'output_item_uom',
@@ -56,13 +59,14 @@ class MrpStationCaptureTest extends TestCase
             $t->id(); $t->string('plan_no'); $t->string('status');
             $t->string('recipe_code')->nullable(); $t->date('plan_date')->nullable(); $t->date('production_date')->nullable();
             $t->decimal('input_kg')->default(0); $t->decimal('output_kg')->default(0);
+            $t->string('mass_item')->nullable(); $t->string('item_no')->nullable(); $t->string('batch_no')->nullable(); $t->decimal('planned_kg')->default(80);
         });
         Schema::create('combined_recipes', function (Blueprint $t) {
             $t->string('code');
-            foreach (['description', 'filled_item', 'packed_from', 'steps', 'packed_item', 'status', 'issues'] as $c) { $t->string($c)->nullable(); }
+            foreach (['description', 'filled_item', 'packed_from', 'steps', 'packed_item', 'status', 'issues', 'location_code', 'mass_item'] as $c) { $t->string($c)->nullable(); }
             $t->decimal('mass_qty')->default(80); $t->decimal('batch_size')->default(80);
         });
-        Schema::create('combined_order_batches', function (Blueprint $t) { $t->integer('order_id'); });
+        Schema::create('combined_order_batches', function (Blueprint $t) { $t->integer('order_id'); $t->string('batch_code')->nullable(); });
         Schema::create('station_meter_readings', function (Blueprint $t) {
             $t->id(); $t->string('station'); $t->integer('order_id'); $t->string('plan_no')->nullable();
             $t->string('machine'); $t->decimal('starting_value')->nullable(); $t->decimal('ending_value')->nullable();
@@ -72,6 +76,16 @@ class MrpStationCaptureTest extends TestCase
         Schema::create('Fixture$Prod_ Order Routing Line$base', function (Blueprint $t) {
             $t->string('Prod_ Order No_'); $t->integer('Type'); $t->integer('Status');
             $t->string('Operation No_'); $t->string('No_'); $t->string('Description');
+        });
+        Schema::create('combined_settings', function (Blueprint $t) { $t->string('key'); $t->string('value'); });
+        DB::table('combined_settings')->insert(['key' => 'batch_multiple', 'value' => '1']);
+        (require base_path('database/migrations/2026_12_11_120000_create_upstream_station_orders.php'))->up();
+        Schema::create('idt_transfers', function (Blueprint $t) {
+            $t->id();
+            foreach (['product_code', 'output_item', 'batch_no', 'location_code', 'transfer_from', 'filter1', 'chiller_code', 'description', 'order_no'] as $c) { $t->string($c)->nullable(); }
+            foreach (['total_weight', 'receiver_total_weight'] as $c) { $t->decimal($c, 18, 5)->default(0); }
+            foreach (['total_crates', 'full_crates', 'incomplete_crate_pieces', 'total_pieces', 'transfer_type', 'user_id', 'received_by'] as $c) { $t->integer($c)->nullable(); }
+            $t->timestamps();
         });
     }
 
@@ -268,5 +282,116 @@ class MrpStationCaptureTest extends TestCase
         $this->assertSame(1, $filter['stats']['planned']);
         DB::table('combined_orders')->insert(['plan_no' => 'PUSHED', 'status' => 'pending']);
         $this->assertCount(0, $service->forDay('2026-12-14'), 'A combined plan must not appear twice.');
+    }
+
+    private function upstreamFixture(int $batches = 4): \Illuminate\Support\Collection
+    {
+        $this->plan('PACK', 'Packing', '2026-12-14');
+        DB::table('bc_plan_orders')->where('plan_no', 'PACK')->update(['planned_qty' => $batches * 80, 'uom' => 'KG', 'description' => 'Sausage']);
+        DB::table('combined_recipes')->insert(['code' => 'PACK-RECIPE', 'packed_item' => 'JPACK', 'filled_item' => 'GFILL',
+            'mass_item' => 'GMASS', 'status' => 'excluded', 'location_code' => '3535', 'mass_qty' => 80, 'batch_size' => 80]);
+        DB::table('items')->insert(['code' => 'JPACK', 'description' => 'Sausage', 'qty_per_unit_of_measure' => 1, 'unit_count_per_crate' => 10]);
+        for ($i = 1; $i <= $batches; $i++) {
+            DB::table('bc_plan_batches')->insert(['plan_no' => 'PACK', 'batch_code' => 'PACK-'.$i, 'batch_no' => $i, 'quantity_base' => 80, 'wms_status' => 'pending']);
+        }
+        $service = new \App\Services\Combined\UpstreamOrders();
+        $this->assertSame($batches, $service->stuffing('2026-12-14', 7)['created']);
+        $this->assertSame(0, $service->stuffing('2026-12-14', 7)['created'], 'Generation must be repeatable without duplicates.');
+        return $service->listing('Stuffing', '2026-12-14');
+    }
+
+    private function plannedTransfer(array $incoming, int $crates, bool $more = false): array
+    {
+        return ['plan_no' => 'PACK', 'incoming' => $incoming, 'for_export' => '0', 'chiller_code' => 'CH1',
+            'total_crates' => $crates, 'full_crates' => $crates, 'incomplete_pieces' => 0, 'more_transfers' => $more];
+    }
+
+    public function test_two_80kg_batches_can_be_weighed_and_packed_as_one_160kg_entry(): void
+    {
+        $rows = $this->upstreamFixture();
+        $ids = $rows->take(2)->pluck('id')->all();
+        $service = new \App\Services\Combined\UpstreamOrders();
+        $service->weigh($ids, 160, 7);
+        $this->assertEquals([80, 80], DB::table('upstream_orders')->whereIn('id', $ids)->pluck('input_kg')->all());
+        $keys = array_map(fn($id) => 'local:'.$id, $ids);
+        $capture = new \App\Services\Combined\PackingTransferCapture();
+        $context = $capture->context('PACK');
+        $this->assertSame($keys, $context['selected'], 'Two ready batches are selected by default.');
+        $result = $capture->save($this->plannedTransfer($keys, 16), 7);
+        $this->assertTrue($result['completed']);
+        $this->assertEquals(160, DB::table('idt_transfers')->where('id', $result['transfer_id'])->value('total_weight'));
+        $this->assertSame(2, DB::table('packing_plan_transfers')->where('transfer_id', $result['transfer_id'])->count());
+        $this->assertSame(2, DB::table('upstream_orders')->where('process', 'Stuffing')->where('status', 'completed')->count());
+        $this->assertSame(2, DB::table('bc_plan_batches')->where('wms_status', 'completed')->count());
+        $this->assertSame(2, DB::table('bc_plan_batches')->where('wms_status', 'pending')->count());
+    }
+
+    public function test_single_batch_and_partial_packing_keep_the_correct_order_open(): void
+    {
+        $rows = $this->upstreamFixture(2);
+        $id = $rows->first()->id;
+        (new \App\Services\Combined\UpstreamOrders())->weigh([$id], 80, 7);
+        $capture = new \App\Services\Combined\PackingTransferCapture();
+        $first = $capture->save($this->plannedTransfer(['local:'.$id], 4, true), 7);
+        $this->assertFalse($first['completed']);
+        $this->assertSame('in_progress', DB::table('upstream_orders')->where('id', $id)->value('status'));
+        $capture->save($this->plannedTransfer(['local:'.$id], 4), 7);
+        $this->assertEquals(80, DB::table('upstream_orders')->where('id', $id)->value('output_kg'));
+        $this->assertSame('completed', DB::table('upstream_orders')->where('id', $id)->value('status'));
+        $this->assertSame('planned', DB::table('upstream_orders')->where('id', $rows->last()->id)->value('status'));
+    }
+
+    public function test_stuffing_rejects_weighing_more_than_the_selected_plan_batches(): void
+    {
+        $rows = $this->upstreamFixture(2);
+        $this->expectException(HttpException::class);
+        (new \App\Services\Combined\UpstreamOrders())->weigh($rows->pluck('id')->all(), 161, 7);
+    }
+
+    public function test_packing_cannot_reuse_a_completed_incoming_batch(): void
+    {
+        $rows = $this->upstreamFixture(1);
+        $id = $rows->first()->id;
+        (new \App\Services\Combined\UpstreamOrders())->weigh([$id], 80, 7);
+        $capture = new \App\Services\Combined\PackingTransferCapture();
+        $data = $this->plannedTransfer(['local:'.$id], 8);
+        $capture->save($data, 7);
+        $this->expectException(HttpException::class);
+        $capture->save($data, 7);
+    }
+
+    public function test_chopping_is_generated_from_stuffing_in_pairs_with_original_bc_batch_links(): void
+    {
+        $this->upstreamFixture();
+        $service = new \App\Services\Combined\UpstreamOrders();
+        $this->assertSame(2, $service->chopping('2026-12-14', 2, 7));
+        $this->assertSame(0, $service->chopping('2026-12-14', 2, 7));
+        $orders = $service->listing('Chopping', '2026-12-14');
+        $this->assertEquals([160, 160], $orders->pluck('planned_kg')->all());
+        $this->assertSame(['PACK-1', 'PACK-2'], json_decode($orders->first()->batch_codes, true));
+        $choices = (new ChoppingOrders())->choices('2026-12-14', false);
+        $this->assertCount(2, $choices);
+        $local = $choices->first();
+        Auth::shouldReceive('id')->once()->andReturn(7);
+        $response = (new ChoppingController())->makeChoppingRun(Request::create('/', 'POST', ['plan' => 'PACK', 'template_no' => 'CHOP',
+            'workdate' => '2026-12-14', 'upstream' => $local->upstream_order_id]), new Helpers());
+        $this->assertSame(200, $response->status());
+        $this->assertEquals($local->upstream_order_id, DB::table('choppings')->value('upstream_order_id'));
+    }
+
+    public function test_planned_packing_renders_the_existing_idt_form_with_batch_selection(): void
+    {
+        $rows = $this->upstreamFixture(2);
+        (new \App\Services\Combined\UpstreamOrders())->weigh($rows->pluck('id')->all(), 160, 7);
+        $this->actingAs(new \App\Models\User(['id' => 7, 'username' => 'station-test']));
+        $context = (new \App\Services\Combined\PackingTransferCapture())->context('PACK');
+        $html = view('sausage.idt', ['title' => 'Planned Packing', 'filter' => '', 'packingContext' => $context,
+            'transfer_lines' => collect(), 'items' => DB::table('items')->get(), 'helpers' => new Helpers(), 'errors' => new \Illuminate\Support\ViewErrorBag()])->render();
+        $this->assertStringContainsString('id="form-save-batch"', $html);
+        $this->assertStringContainsString('name="incoming[]"', $html);
+        $this->assertStringContainsString('name="more_transfers"', $html);
+        $this->assertStringContainsString('Machine readings (optional)', $html);
+        $this->assertStringContainsString('PACK-1', $html);
+        $this->assertStringContainsString('PACK-2', $html);
     }
 }

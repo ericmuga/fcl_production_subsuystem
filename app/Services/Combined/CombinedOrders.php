@@ -162,6 +162,9 @@ class CombinedOrders
             $pending = DB::table('combined_orders')->where('status', 'pending')->whereNull('converted_at')->get();
             $members = DB::table('combined_order_batches')->get()->groupBy('order_id');
             $held = $members->except($pending->pluck('id')->all())->flatten(1)->pluck('batch_code')->flip();
+            $localBatches = \Illuminate\Support\Facades\Schema::hasTable('upstream_orders')
+                ? DB::table('upstream_orders')->where('process', 'Stuffing')->where('status', '<>', 'cancelled')->pluck('batch_codes')
+                    ->flatMap(fn($codes) => json_decode($codes, true))->flip() : collect();
             $signature = fn($batches) => collect($batches)->map(fn($b) => $b->batch_code . '=' . round((float) $b->quantity_base, 3))->sort()->implode(',');
 
             $wanted = [];
@@ -173,7 +176,7 @@ class CombinedOrders
                 }
                 $free = DB::table('bc_plan_batches')->where('plan_no', $plan->plan_no)->where('wms_status', 'pending')
                     ->whereNull('wms_order_no')->where('quantity_base', '>', 0)->orderBy('plan_line_no')->orderBy('batch_no')->get()
-                    ->reject(fn($b) => isset($held[$b->batch_code]))->values();
+                    ->reject(fn($b) => isset($held[$b->batch_code]) || isset($localBatches[$b->batch_code]))->values();
                 foreach ($free->chunk($multiple) as $group) {
                     $wanted[$plan->plan_no . '|' . $recipe->code . '|' . $signature($group)] = [$plan, $recipe, $group];
                 }
