@@ -4,10 +4,21 @@ namespace App\Imports;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Maatwebsite\Excel\Concerns\ToCollection;
+use Maatwebsite\Excel\Concerns\WithMultipleSheets;
 use Illuminate\Support\Collection;
 
-class RecipeImport implements ToCollection
+/**
+ * Replaces the live RecipeData table with the first sheet of the file. The
+ * table is only emptied once the rows are read, in one transaction: when
+ * anything fails the old recipes stay, and the error reaches the page.
+ */
+class RecipeImport implements ToCollection, WithMultipleSheets
 {
+    public function sheets(): array
+    {
+        return [0 => $this];
+    }
+
     public function collection(Collection $rows)
     {
         try {
@@ -15,10 +26,7 @@ class RecipeImport implements ToCollection
 
             // Remove header row
             $header = $rows->shift();
-            Log::info('Skipped header row:', $header->toArray());
-
-            // Truncate table before inserting new data
-            DB::table('RecipeData')->truncate();
+            Log::info('Skipped header row:', $header ? $header->toArray() : []);
 
             // Collect all valid rows
             $allData = [];
@@ -53,16 +61,22 @@ class RecipeImport implements ToCollection
                 ];
             }
 
-            // Insert safely in chunks
-            foreach (array_chunk($allData, 100) as $chunk) {
-                DB::table('RecipeData')->insert($chunk);
+            if (!$allData) {
+                throw new \RuntimeException('No recipe lines found in the file. The recipes were not changed.');
             }
+
+            DB::transaction(function () use ($allData) {
+                DB::table('RecipeData')->truncate();
+                foreach (array_chunk($allData, 100) as $chunk) {
+                    DB::table('RecipeData')->insert($chunk);
+                }
+            });
             info('Recipe Data inserted successfully in chunks.');
         } catch (\Exception $e) {
             Log::error('Error importing Recipe Data: ' . $e->getMessage(), [
                 'exception' => $e,
-                'rows' => $rows->toArray(),
             ]);
+            throw $e;
         }
     }
 }

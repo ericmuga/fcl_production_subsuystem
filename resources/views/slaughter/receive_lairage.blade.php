@@ -46,7 +46,7 @@
         <tbody class="reeceivedEntriesTableBody">
             @foreach ($received as $entry)
             <tr>
-                <td> {{ $animalTypes[$entry->product_code] }}</td>
+                <td> {{ $animalTypes[$entry->product_code] ?? $entry->product_code }}</td>
                 <td>{{ $entry->count  }}</td>
                 <td>
                     @if($entry->received_by == null)

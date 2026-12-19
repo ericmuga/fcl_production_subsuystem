@@ -123,7 +123,7 @@ class ChoppingController extends Controller
         }
     }
 
-    public function productionLines($batch_no, Helpers $helpers, $from_batch)
+    public function productionLines(Helpers $helpers, $batch_no, $from_batch = null)
     {
         $title = "Chopping Production Lines";
 
@@ -362,7 +362,7 @@ class ChoppingController extends Controller
             ->select(DB::raw('SUM(quantity * ' . (int)$batch_size . ') as total_qty'))
             ->value('total_qty');
 
-        return $sum_qty;
+        return $sum_qty ?? 0;
     }
 
     public function weigh(Helpers $helpers, $filter = null)
@@ -555,15 +555,21 @@ class ChoppingController extends Controller
 
     private function lockChoppingRecord($request, $todayStart, $allowanceEnd)
     {
-        DB::table('choppings')
+        $run = DB::table('choppings')
             ->where('chopping_id', $request->complete_run_number)
             ->whereBetween('created_at', [$todayStart, $allowanceEnd])
-            ->lockForUpdate()
-            ->update([
-                'status' => 1,
-                'closed_by' => Auth::id(),
-                'updated_at' => now()
-            ]);
+            ->lockForUpdate();
+
+        // A second click must not add the spices and the output again.
+        if ((clone $run)->where('status', 1)->exists() && !(clone $run)->where('status', 0)->exists()) {
+            throw new \RuntimeException("Chopping run {$request->complete_run_number} is already closed.");
+        }
+
+        $run->update([
+            'status' => 1,
+            'closed_by' => Auth::id(),
+            'updated_at' => now()
+        ]);
     }
 
     private function getChoppingId($completeRunNumber)
@@ -839,11 +845,10 @@ class ChoppingController extends Controller
         $request->validate([
             'excel_file' => 'required|mimes:xlsx,xls,csv',
         ]);
-        // Forget cached data with key recipe_data_cache
-        Cache::forget('recipe_data_cache');
 
         try {
             Excel::import(new RecipeImport, $request->file('excel_file'));
+            Cache::forget('recipe_data_cache'); // after the import, or a page opened meanwhile keeps the old recipes
             Toastr::success("Excel file uploaded successfully", 'Success');
             return redirect()->back();
         } catch (\Exception $e) {

@@ -117,6 +117,23 @@ class SpicesController extends Controller
         return view('spices.stock-lines', compact('title', 'lines', 'helpers', 'range_filter'));
     }
 
+    /** All stock lines of one item: the "more info" button on the stock list. */
+    public function stockLineInfo(Helpers $helpers, $item_code)
+    {
+        $title = "Stock Lines";
+        $range_filter = $item_code;
+
+        $lines = DB::table('spices_stock')
+            ->leftJoin('users', 'spices_stock.user_id', '=', 'users.id')
+            ->leftJoin('spices_items', 'spices_stock.item_code', '=', 'spices_items.code')
+            ->select('spices_stock.*', 'users.username as user', 'spices_items.code', 'spices_items.description', 'spices_items.unit_measure')
+            ->where('spices_stock.item_code', $item_code)
+            ->orderByDesc('spices_stock.created_at')
+            ->get();
+
+        return view('spices.stock-lines', compact('title', 'lines', 'helpers', 'range_filter'));
+    }
+
     public function physicalStock(Helpers $helpers)
     {
         $title = "Physical Stocks";
@@ -192,8 +209,14 @@ class SpicesController extends Controller
                 $fileD = fopen($request->file, "r");
                 // $column = fgetcsv($fileD); // skips first row as header
 
-                while (!feof($fileD)) {
-                    $rowData[] = fgetcsv($fileD);
+                $rowData = [];
+                while (($row = fgetcsv($fileD)) !== false) {
+                    if ($row !== [null]) { // not a blank line
+                        $rowData[] = $row;
+                    }
+                }
+                if (!$rowData) {
+                    throw new \RuntimeException('The file is empty.');
                 }
 
                 //delete template headers and lines

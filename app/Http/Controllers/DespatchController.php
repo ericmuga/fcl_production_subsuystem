@@ -413,7 +413,7 @@ class DespatchController extends Controller
             ]);
 
             if ($validator->passes()) {
-                Excel::import(new ImportStocks, $request->file('file')->store('temp'));
+                Excel::import(new ImportStocks, $request->file('file'));
 
                 Toastr::success('Stocks file imported successfully', 'Success');
                 return redirect()

@@ -154,6 +154,7 @@ class SlaughterController extends Controller
             ->sum('receipts.received_qty');
 
         // transcoding from livestock code carcass code to look up in the slaughter data
+        $c_type = null; // any other carcass type: nothing weighed
         if ($request->carcass_type == "G0101") {
             // pig livestock
             $c_type = "G0110";
@@ -500,7 +501,8 @@ class SlaughterController extends Controller
 
         try {
             //code...
-            DB::transaction(function () use ($request, $helpers, $database_date) {
+            $failed = [];
+            DB::transaction(function () use ($request, $helpers, $database_date, &$failed) {
                 $fileD = fopen($request->file, "r");
                 // $column = fgetcsv($fileD); // skips first row as header
 
@@ -510,6 +512,9 @@ class SlaughterController extends Controller
                 }
 
                 foreach ($rowData as $key => $row) {
+                    if (!$row || $row === [null]) {
+                        continue; // blank line
+                    }
                     try {
                         // Log the row being processed
                         // Log::info("Processing row $key: ", $row);
@@ -536,11 +541,16 @@ class SlaughterController extends Controller
                     } catch (\Exception $e) {
                         // Log the error for the specific row
                         Log::error("Error processing row $key: " . $e->getMessage(), $row);
+                        $failed[] = $key + 1;
                     }
                 }
             });
 
-            Toastr::success('Receipts uploaded successfully', 'Success');
+            if ($failed) {
+                Toastr::error(count($failed) . ' line(s) could not be saved: ' . implode(', ', array_slice($failed, 0, 10)) . '. The other lines were saved.', 'Receipts upload');
+            } else {
+                Toastr::success('Receipts uploaded successfully', 'Success');
+            }
             return redirect()->back();
         } catch (\Exception $e) {
             Toastr::error($e->getMessage(), 'Error Occurred. Wrong Data format!. Records not saved!');
@@ -676,6 +686,7 @@ class SlaughterController extends Controller
     {
         // dd($section, $layout);
         $title = "scale";
+        $layout = $layout ?? (view()->exists("layouts.{$section}_master") ? $section : 'slaughter');
 
         $scale_settings = DB::table('scale_configs')
             ->where('section', $section)
@@ -1013,7 +1024,7 @@ class SlaughterController extends Controller
                 'receiver_rejected' => $request->reject,
             ]);
 
-            if ($request->rejected) {
+            if ($request->reject) {
                 $msg = 'Transfer Rejected';
             } else {
                 $msg = 'Transfer Accepted';

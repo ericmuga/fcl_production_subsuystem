@@ -460,7 +460,7 @@ class ButcheryController extends Controller
         try {
             // update
             DB::transaction(function () use ($request, $helpers) {
-                DB::table('butchery_transfers')
+                DB::table('transfers')
                     ->where('id', $request->item_id)
                     ->update([
                         'item_code' => $request->edit_carcass,
@@ -469,7 +469,7 @@ class ButcheryController extends Controller
                         'updated_at' => Carbon::now(),
                     ]);
 
-                $helpers->insertChangeDataLogs('butchery_transfers', $request->item_id, '3');
+                $helpers->insertChangeDataLogs('transfers', $request->item_id, '3');
             });
 
             Toastr::success("record {$request->item_name} updated successfully", 'Success');
@@ -691,7 +691,7 @@ class ButcheryController extends Controller
 
             if ($request->for_transfer === 'on') {
                 $data['transfer_to'] = $request->transfer_to;
-                DB::table('butchery_transfers')->insert($data);
+                DB::table('transfers')->insert($data);
                 Toastr::success("Transfer record {$request->product} inserted successfully", 'Success');
                 return redirect()->back()->withInput();
             } else {
@@ -1016,7 +1016,7 @@ class ButcheryController extends Controller
         return redirect()->back();
     }
 
-    public function scaleSettings(Helpers $helpers, $filter, $lay = null)
+    public function scaleSettings(Helpers $helpers, $filter = 'butchery', $lay = null)
     {
         $title = "Scale";
         $forwarded_filter = $filter;
@@ -1195,11 +1195,11 @@ class ButcheryController extends Controller
             ->select('id', 'code', 'description')
             ->get();
 
-        $transfers_data = DB::table('butchery_transfers')
-            ->leftJoin('products', 'butchery_transfers.item_code', '=', 'products.code')
-            ->select('butchery_transfers.*', 'products.description')
+        $transfers_data = DB::table('transfers')
+            ->leftJoin('products', 'transfers.item_code', '=', 'products.code')
+            ->select('transfers.*', 'products.description')
             ->orderBy('created_at', 'DESC')
-            ->whereDate('butchery_transfers.created_at', '>=', today()->subDays(7))
+            ->whereDate('transfers.created_at', '>=', today()->subDays(7))
             ->get();
 
         return view('butchery.transfers', compact('title', 'transfers_data', 'products_list', 'helpers'));

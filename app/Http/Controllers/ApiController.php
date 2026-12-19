@@ -179,8 +179,9 @@ class ApiController extends Controller
         ];
 
         $chopping_data = DB::table('chopping_lines as a')
-            ->join('choppings as b', 'a.chopping_id', '=', 'b.chopping_id')
-            ->where('b.status', '=', 1)
+            // Run numbers start again every day: look only at the run the line belongs to,
+            // or a line comes back once for every day that had this run number.
+            ->whereRaw('(SELECT TOP 1 b.status FROM choppings b WHERE b.chopping_id = a.chopping_id AND b.created_at <= a.created_at ORDER BY b.created_at DESC) = 1')
             ->whereDate('a.created_at', '>=', $dates['from_date'])
             ->whereDate('a.created_at', '<=', $dates['to_date'])
             ->select($columns)

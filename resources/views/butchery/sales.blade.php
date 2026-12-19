@@ -49,7 +49,7 @@
                                     data-weight="{{number_format($data->actual_weight, 2)}}"><a
                                         href="#">{{ $data->item_code }}</a> </td>
                                 <td>{{ $data->description }}</td>
-                                <td>{{ number_format($data->no_of_pieces, 0) }}</td>
+                                <td>{{ number_format((float) $data->no_of_pieces, 0) }}</td>
                                 <td>{{ $data->no_of_carcass }}</td>
                                 <td>{{ number_format($data->actual_weight, 2) }}</td>
                                 <td>{{ number_format($data->net_weight, 2) }}</td>

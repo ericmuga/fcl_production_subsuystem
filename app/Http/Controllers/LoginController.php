@@ -153,10 +153,10 @@ class LoginController extends Controller
             DB::transaction(function () use ($request) {
                 // delete existing permissions of same user
                 DB::table('user_permissions')
-                    ->where('id', $request->user_id)
+                    ->where('user_id', $request->user_id)
                     ->delete();
                 
-                foreach ($request->permission_code as $code) {
+                foreach (array_unique((array) $request->permission_code) as $code) {
                     DB::table('user_permissions')->insert(
                         [
                             'user_id' => $request->user_id,

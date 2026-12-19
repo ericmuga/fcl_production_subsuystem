@@ -220,7 +220,7 @@ Route::prefix('combined')->group(function () {
 Route::get('/planned-orders', [PlannedOrdersController::class, 'index'])->name('planned_orders');
 Route::post('/planned-orders/demand-forecast', [\App\Http\Controllers\DemandForecastController::class, 'convert'])->name('planned_orders_demand_forecast');
 // Weighing station, vessels (tare per section) and end of day for BC planned orders
-Route::get('/planned-orders/reports', [\App\Http\Controllers\PlanReportsController::class, 'index'])->name('planned_orders_reports');
+Route::get('/planned-orders/reports', [\App\Http\Controllers\PlanReportsController::class, 'index'])->middleware('auth')->name('planned_orders_reports');
     Route::get('/planned-orders/scale-reading', [\App\Http\Controllers\PlanWeighingController::class, 'readScale'])->name('planned_orders_scale_read');
     Route::get('/planned-orders/weigh', [\App\Http\Controllers\PlanWeighingController::class, 'station'])->name('planned_orders_weigh');
 Route::get('/planned-orders/vessels', [\App\Http\Controllers\PlanWeighingController::class, 'vessels'])->name('planned_orders_vessels');
@@ -228,9 +228,9 @@ Route::post('/planned-orders/vessels', [\App\Http\Controllers\PlanWeighingContro
 Route::get('/planned-orders/end-of-day', [\App\Http\Controllers\PlanWeighingController::class, 'endOfDay'])->name('planned_orders_end_of_day');
 Route::post('/planned-orders/end-of-day', [\App\Http\Controllers\PlanWeighingController::class, 'closeDay'])->name('planned_orders_close_day');
 // Purge: delete BC orders nobody has acted on (BC deletes them; WMS follows)
-Route::get('/planned-orders/purge', [\App\Http\Controllers\PlanPurgeController::class, 'index'])->name('planned_orders_purge');
-Route::post('/planned-orders/purge', [\App\Http\Controllers\PlanPurgeController::class, 'request'])->name('planned_orders_purge_request');
-Route::post('/planned-orders/purge/forget', [\App\Http\Controllers\PlanPurgeController::class, 'forget'])->name('planned_orders_purge_forget');
+Route::get('/planned-orders/purge', [\App\Http\Controllers\PlanPurgeController::class, 'index'])->middleware('auth')->name('planned_orders_purge');
+Route::post('/planned-orders/purge', [\App\Http\Controllers\PlanPurgeController::class, 'request'])->middleware('auth')->name('planned_orders_purge_request');
+Route::post('/planned-orders/purge/forget', [\App\Http\Controllers\PlanPurgeController::class, 'forget'])->middleware('auth')->name('planned_orders_purge_forget');
 Route::delete('/planned-orders/weighings/{id}', [\App\Http\Controllers\PlanWeighingController::class, 'deleteWeighing'])->whereNumber('id')->name('planned_orders_weighing_delete');
 Route::get('/planned-orders/{planNo}/items', [\App\Http\Controllers\PlanWeighingController::class, 'items'])->name('planned_orders_items');
 Route::post('/planned-orders/{planNo}/batches/{batchCode}/weighings', [\App\Http\Controllers\PlanWeighingController::class, 'storeWeighing'])->name('planned_orders_weighing_store');
@@ -255,7 +255,7 @@ Route::get('/spices/template-list', [SpicesController::class, 'templateList'])->
 Route::get('/spices/items-list', [SpicesController::class, 'itemsList'])->name('spices_items');
 Route::get('/spices/stock-list', [SpicesController::class, 'stockList'])->name('spices_stock');
 Route::get('/spices/stock-lines/{filter?}', [SpicesController::class, 'stockLines'])->name('spices_stock_lines');
-Route::get('/spices/stock-lines-info', [SpicesController::class, 'stockLineInfo'])->name('spices_stock_line_info');
+Route::get('/spices/stock-lines-info/{item_code}', [SpicesController::class, 'stockLineInfo'])->name('spices_stock_line_info');
 Route::get('/spices/physical-stock', [SpicesController::class, 'physicalStock'])->name('spices_physical_stock');
 Route::post('/spices/physical-stock/create', [SpicesController::class, 'addPhysicalStock'])->name('add_physical_stock');
 Route::post('template-list/upload', [SpicesController::class, 'importTemplates'])->name('template_upload');
@@ -268,7 +268,6 @@ Route::post('production/batch/close', [SpicesController::class, 'closeOrPostBatc
 
 #chopping
 Route::get('chopping/batches/{filter?}', [ChoppingController::class, 'batchLists'])->name('chopping_batches_list');
-Route::get('chopping/create/batch', [ChoppingController::class, 'choppingCreateBatch'])->name('chopping_batch_create');
 Route::post('chopping/create/batch', [ChoppingController::class, 'choppingSaveBatch'])->name('chopping_batch_save');
 Route::get('chopping/lines/{batch_no}/{batch_from?}', [ChoppingController::class, 'productionLines'])->name('chopping_production_lines');
 Route::get('chopping/lines-report', [ChoppingController::class, 'postedLinesReport'])->name('chopping_posted_report');
@@ -324,7 +323,6 @@ Route::prefix('recipe-draft')->group(function () {
 Route::get('/despatch/dashboard', [DespatchController::class, 'index'])->name('despatch_dashboard');
 Route::get('/despatch/idt/{filter?}', [DespatchController::class, 'getIdt'])->name('despatch_idt');
 Route::get('/despatch/issue-idt/', [DespatchController::class, 'issueIdt'])->name('despatch_issue_idt');
-Route::get('/despatch/issue-idt/butchery', [DespatchController::class, 'issueButchery'])->name('despatch_issue_butchery');
 Route::post('/despatch/issue-idt/save', [DespatchController::class, 'saveIssuedIdt'])->name('despatch_save_issued_idt');
 Route::post('/receive/idt', [DespatchController::class, 'receiveTransfer'])->name('receive_idt');
 Route::post('/receive/idt-freshcuts', [DespatchController::class, 'receiveTransferFreshcuts'])->name('receive_idt_fresh');

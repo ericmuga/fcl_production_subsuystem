@@ -25,7 +25,11 @@ class CheckBearerToken
             return response()->json(['success' => false, 'message' => 'Header Authorization is missing in request'], 401);
         }
 
-        if ($header !== $validToken) {
+        if (!config('app.valid_bearer_token')) {
+            return response()->json(['success' => false, 'message' => 'No API token is set on the server'], 503);
+        }
+
+        if (!hash_equals($validToken, $header)) {
             return response()->json(['success' => false, 'message' => 'Invalid Header Authorization was supplied'], 401);
         }
 
