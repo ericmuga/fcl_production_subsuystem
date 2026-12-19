@@ -176,11 +176,8 @@
             $('#edit_tareweight').val(tareweight);
             $('#item_id').val(id);
 
-            if (ipAddress) {
-                $('#edit_ip_address').val(ipAddress);
-            } else {
-                $('#edit_baud').val(baud);
-            }
+            $('#edit_ip_address').val(ipAddress);
+            $('#edit_baud').val(baud);
 
             $('#editScaleModal').modal('show');
         });

@@ -593,7 +593,7 @@ class SausageController extends Controller
                 //update idt issue
                 DB::table('idt_transfers')->where('id', $request->item_id)
                     ->update([
-                        'description' => $request->product,
+                        'description' => $request->desc_edit,
                         'transfer_type' => $request->for_export_edit,
                         'location_code' => $location_code,
                         'batch_no' => $request->batch . $request->batch_no_edit,

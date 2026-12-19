@@ -726,19 +726,26 @@ class ButcheryController extends Controller
         try {
             // update
             DB::transaction(function () use ($request, $helpers) {
-                DB::table('deboned_data')
-                    ->where('id', $request->item_id)
-                    ->update([
-                        'item_code' => $request->edit_product,
-                        'process_code' => $request->edit_production_process,
-                        'product_type' => $request->edit_product_type2,
-                        'actual_weight' => $request->edit_weight,
-                        'net_weight' => $request->edit_weight - ($request->crate_weight * $request->edit_crates),
-                        'narration' => $request->edit_narration,
-                        'no_of_pieces' => $request->edit_no_pieces,
-                        'edited' => 1,
-                        'updated_at' => Carbon::now(),
-                    ]);
+                // the edit windows do not send a crate weight; they calculate with 1.8
+                $crate_weight = $request->crate_weight ?? 1.8;
+
+                $data = [
+                    'item_code' => $request->edit_product,
+                    'process_code' => $request->edit_production_process,
+                    'product_type' => $request->edit_product_type2,
+                    'actual_weight' => $request->edit_weight,
+                    'net_weight' => $request->edit_weight - ($crate_weight * $request->edit_crates),
+                    'no_of_pieces' => $request->edit_no_pieces,
+                    'edited' => 1,
+                    'updated_at' => Carbon::now(),
+                ];
+
+                // only scale 3 has a narration box
+                if ($request->has('edit_narration')) {
+                    $data['narration'] = $request->edit_narration;
+                }
+
+                DB::table('deboned_data')->where('id', $request->item_id)->update($data);
 
                 $helpers->insertChangeDataLogs('deboned_data', $request->item_id, '3');
             });
@@ -1047,15 +1054,22 @@ class ButcheryController extends Controller
                 ->where('id', $request->item_id)
                 ->value('section');
 
+            $data = [
+                'comport' => $request->edit_comport,
+                'tareweight' => $request->edit_tareweight,
+                'updated_at' => Carbon::now(),
+            ];
+
+            // some sections show the IP address, others the baud rate: leave alone what was not on the form
+            if ($request->has('edit_ip_address')) {
+                $data['ip_address'] = $request->edit_ip_address;
+            }
+            if ($request->has('edit_baud')) {
+                $data['baudrate'] = $request->edit_baud;
+            }
+
             //update
-            DB::table('scale_configs')
-                ->where('id', $request->item_id)
-                ->update([
-                    'comport' => $request->edit_comport,
-                    'ip_address' => $request->edit_ip_address,
-                    'tareweight' => $request->edit_tareweight,
-                    'updated_at' => Carbon::now(),
-                    ]);
+            DB::table('scale_configs')->where('id', $request->item_id)->update($data);
                 
             $keysToInvalidate = $helpers->getScaleConfigCacheKeysBySection($configSection);
 

@@ -703,8 +703,8 @@ class SlaughterController extends Controller
                 ->value('section');
 
             $data = [
-                'comport' => $request->comport,
-                'tareweight' => $request->tareweight,
+                'comport' => $request->edit_comport,
+                'tareweight' => $request->edit_tareweight,
                 'updated_at' => Carbon::now(),
             ];
 
