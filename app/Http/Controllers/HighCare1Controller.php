@@ -64,7 +64,7 @@ class HighCare1Controller extends Controller
                 ->get();
         });
 
-        $chillers = Cache::remember('chillers', now()->addHours(10), function () {
+        $chillers = Cache::remember('highcare_chillers', now()->addHours(10), function () {
             return DB::table('chillers')
                 ->select('chiller_code as code', 'location_code', 'description')
                 ->get();

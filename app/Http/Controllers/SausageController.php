@@ -155,7 +155,7 @@ class SausageController extends Controller
     {
         $title = "Items-List";
 
-        $items = Cache::remember('items_list', now()->addHours(10), function () {
+        $items = Cache::remember('items_list_full', now()->addHours(10), function () {
             return DB::table('items')
                 ->get();
         });
