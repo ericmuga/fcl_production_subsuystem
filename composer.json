@@ -11,8 +11,8 @@
         "php": "^8.2",
         "brian2694/laravel-toastr": "^5.54",
         "guzzlehttp/guzzle": "^7.0.1",
-        "laravel/framework": "^10.48",
-        "laravel/tinker": "^2.8",
+        "laravel/framework": "^11.0",
+        "laravel/tinker": "^2.9",
         "maatwebsite/excel": "^3.1.64",
         "php-amqplib/php-amqplib": "^3.7",
         "rap2hpoutre/laravel-log-viewer": "^2.3"
@@ -21,8 +21,8 @@
         "fakerphp/faker": "^1.9.1",
         "laravel/sail": "^1.0.1",
         "mockery/mockery": "^1.4.2",
-        "nunomaduro/collision": "^7.0",
-        "phpunit/phpunit": "^10.5",
+        "nunomaduro/collision": "^8.1",
+        "phpunit/phpunit": "^11.0",
         "spatie/laravel-ignition": "^2.4"
     },
     "config": {
