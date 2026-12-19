@@ -17,7 +17,7 @@ class CreateSplittedWeightsTable extends Migration
             $table->id();
             $table->string('parent_item', 20);
             $table->string('new_item', 20);
-            $table->double('net_weight', 8, 2);
+            $table->double('net_weight');
             $table->integer('process_code');
             $table->integer('percentage');
             $table->timestamp('created_at')->useCurrent();

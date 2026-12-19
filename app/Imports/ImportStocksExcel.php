@@ -14,7 +14,7 @@ class ImportStocksExcel implements ToCollection, WithHeadingRow
     //     dd('hhhhhhhhhhhhhh');
     // }
 
-    public function collection(Collection $rows)
+    public function collection(Collection $rows): void
     {
         info('fghjkl;');
         dd('cvbnm,k');

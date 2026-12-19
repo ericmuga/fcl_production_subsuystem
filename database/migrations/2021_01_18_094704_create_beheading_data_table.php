@@ -17,8 +17,8 @@ class CreateBeheadingDataTable extends Migration
             $table->id();
             $table->string('item_code', 20);
             $table->decimal('no_of_carcass', 8, 2);
-            $table->double('actual_weight', 8, 2);
-            $table->double('net_weight', 8, 2);
+            $table->double('actual_weight');
+            $table->double('net_weight');
             $table->integer('process_code');
             $table->tinyInteger('return_entry')->default(0);
             $table->foreignId('user_id')->constrained('users');

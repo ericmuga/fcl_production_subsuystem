@@ -14,7 +14,7 @@ class StuffingWeightsHistoryExport implements FromCollection, WithHeadings
         $this->rows = $rows;
     }
 
-    public function collection()
+    public function collection(): Collection
     {
         return $this->rows;
     }

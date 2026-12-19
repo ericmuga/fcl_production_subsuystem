@@ -116,7 +116,7 @@ class PlanMatcher
             $p->matched_qty = (float) ($matched[$p->plan_no] ?? 0);
             $p->open_qty = max((float) $p->planned_qty - $p->matched_qty, 0);
             $p->same_location = $p->location_code === $out->location_code || $p->bc_location_code === $out->location_code;
-            $days = $date->diffInDays(\Illuminate\Support\Carbon::parse($p->plan_date), false);   // + later, - earlier
+            $days = (int) $date->diffInDays(\Illuminate\Support\Carbon::parse($p->plan_date), false);   // + later, - earlier
             // same day, then earlier days, then later days
             $p->rank = [$p->same_location ? 0 : 1, $days === 0 ? 0 : ($days < 0 ? 1 : 2), abs($days), $p->open_qty > 0 ? 0 : 1, $p->plan_no];
             $p->days = $days;

@@ -17,7 +17,7 @@ class ReceiptsImport implements ToModel
      *
      * @return \Illuminate\Database\Eloquent\Model|null
      */
-    public function model(array $row)
+    public function model(array $row): ?array
     {
         $slaughter_date = Session::get('slaughter_date');
         $helpers = new Helpers();
@@ -35,5 +35,7 @@ class ReceiptsImport implements ToModel
             'user_id' => Auth::id(),
             'slaughter_date' => $slaughter_date,
         ]);
+
+        return null;
     }
 }

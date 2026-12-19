@@ -18,8 +18,8 @@ class CreateSalesTable extends Migration
             $table->string('item_code', 20);
             $table->integer('no_of_pieces')->nullable();
             $table->integer('no_of_carcass');
-            $table->double('actual_weight', 8, 2);
-            $table->double('net_weight', 8, 2);
+            $table->double('actual_weight');
+            $table->double('net_weight');
             $table->integer('process_code');
             $table->tinyInteger('returned')->default(0);
             $table->foreignId('user_id')->constrained('users');

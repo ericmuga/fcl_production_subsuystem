@@ -20,10 +20,10 @@ class SlaughterDataTable extends Migration
             $table->string('item_code', 20);
             $table->string('vendor_no', 20);
             $table->string('vendor_name', 50);
-            $table->double('actual_weight', 8, 2);
-            $table->double('net_weight', 8, 2);
-            $table->double('meat_percent', 8, 2);
-            $table->double('settlement_weight', 8, 2);
+            $table->double('actual_weight');
+            $table->double('net_weight');
+            $table->double('meat_percent');
+            $table->double('settlement_weight');
             $table->string('classification_code', 20)->nullable();
             $table->tinyInteger('manual_weight')->default(0);
             $table->tinyInteger('is_imported')->default(0);

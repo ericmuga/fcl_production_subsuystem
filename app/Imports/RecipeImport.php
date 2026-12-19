@@ -19,7 +19,7 @@ class RecipeImport implements ToCollection, WithMultipleSheets
         return [0 => $this];
     }
 
-    public function collection(Collection $rows)
+    public function collection(Collection $rows): void
     {
         try {
             info('Importing Recipe Data...');

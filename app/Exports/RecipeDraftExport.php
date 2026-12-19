@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
@@ -74,7 +75,7 @@ class RecipeDraftExport extends DefaultValueBinder implements FromCollection, Wi
         $this->table = $table ?: config('recipes.draft_table', 'recipe_data_draft');
     }
 
-    public function collection()
+    public function collection(): Collection
     {
         return DB::table($this->table)
             ->select(self::COLUMNS)

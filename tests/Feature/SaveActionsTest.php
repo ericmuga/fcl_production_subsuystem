@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Http\Controllers\ApiController;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Tests\Concerns\FakesExternalServices;
@@ -149,7 +150,7 @@ class SaveActionsTest extends TestCase
         ];
     }
 
-    /** @dataProvider additions */
+    #[DataProvider('additions')]
     public function testAddsARow(string $uri, array $form, string $table, array $expected)
     {
         $before = DB::table($table)->count();
@@ -205,7 +206,7 @@ class SaveActionsTest extends TestCase
         ];
     }
 
-    /** @dataProvider changes */
+    #[DataProvider('changes')]
     public function testChangesARow(string $uri, array $form, string $table, array $expected)
     {
         $id = $this->ids[$table] ?? DB::table($table)->where('scale', 'Deboning')->value('id');
@@ -230,7 +231,7 @@ class SaveActionsTest extends TestCase
         return array_combine($uris, array_map(fn ($uri) => [$uri], $uris));
     }
 
-    /** @dataProvider exports */
+    #[DataProvider('exports')]
     public function testDownloadsAReport(string $uri)
     {
         $beef = str_contains($uri, 'beef');

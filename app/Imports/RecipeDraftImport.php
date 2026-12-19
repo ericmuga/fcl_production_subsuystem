@@ -49,7 +49,7 @@ class RecipeDraftImport implements ToCollection
         $this->table = $table ?: config('recipes.draft_table', 'recipe_data_draft');
     }
 
-    public function collection(Collection $rows)
+    public function collection(Collection $rows): void
     {
         if ($rows->isEmpty()) {
             $this->errors[] = 'The sheet is empty.';

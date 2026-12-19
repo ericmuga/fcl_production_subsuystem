@@ -16,8 +16,8 @@ class CreateTransfersTable extends Migration
         Schema::create('transfers', function (Blueprint $table) {
             $table->id();
             $table->string('item_code', 20);
-            $table->double('actual_weight', 8, 2);
-            $table->double('net_weight', 8, 2);
+            $table->double('actual_weight');
+            $table->double('net_weight');
             $table->integer('process_code')->nullable();
             $table->tinyInteger('product_type');
             $table->integer('no_of_pieces');

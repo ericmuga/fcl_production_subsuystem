@@ -18,7 +18,7 @@ class ScaleConfigsTable extends Migration
             $table->string('scale', 20)->unique();
             $table->string('comport', 20)->nullable();
             $table->string('baudrate', 20)->nullable();
-            $table->float('tareweight', 8, 2);
+            $table->float('tareweight');
             $table->string('section', 50)->nullable();
             $table->string('ip_address')->nullable();
             $table->foreignId('user_id')->constrained('users');

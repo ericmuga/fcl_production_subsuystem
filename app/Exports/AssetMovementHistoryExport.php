@@ -19,7 +19,7 @@ class AssetMovementHistoryExport implements FromQuery, WithHeadings, WithMapping
         $this->toDateExclusive = $toDateExclusive;
     }
 
-    public function query()
+    public function query(): \Illuminate\Database\Query\Builder
     {
         return DB::table('asset_movements as a')
             ->join('users', 'a.user_id', '=', 'users.id')

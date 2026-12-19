@@ -18,7 +18,7 @@ class IDTSummaryExport implements FromCollection, withHeadings
     /**
      * @return \Illuminate\Support\Collection
      */
-    public function collection()
+    public function collection(): Collection
     {
         return $this->rows;
     }

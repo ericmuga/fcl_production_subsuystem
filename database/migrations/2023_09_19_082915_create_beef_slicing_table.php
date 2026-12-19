@@ -16,8 +16,8 @@ class CreateBeefSlicingTable extends Migration
         Schema::create('beef_slicing', function (Blueprint $table) {
             $table->id();
             $table->string('item_code', 20);
-            $table->double('scale_reading', 8, 2);
-            $table->double('net_weight', 8, 2);
+            $table->double('scale_reading');
+            $table->double('net_weight');
             $table->integer('process_code')->nullable();
             $table->tinyInteger('product_type');
             $table->integer('no_of_pieces')->nullable();

@@ -17,10 +17,10 @@ class CreateMissingSlapTable extends Migration
             $table->id();
             $table->string('slapmark', 20);
             $table->string('item_code', 20);
-            $table->double('actual_weight', 8, 2);
-            $table->double('net_weight', 8, 2);
-            $table->double('settlement_weight', 8, 2);
-            $table->double('meat_percent', 8, 2);
+            $table->double('actual_weight');
+            $table->double('net_weight');
+            $table->double('settlement_weight');
+            $table->double('meat_percent');
             $table->string('classification_code', 20)->nullable();
             $table->foreignId('user_id')->constrained('users');
             $table->timestamp('created_at')->useCurrent();
