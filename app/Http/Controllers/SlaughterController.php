@@ -397,6 +397,20 @@ class SlaughterController extends Controller
 
     public function sendSmsCurl(Request $request)
     {
+        $message = $request->validate([
+            'MessageParameters' => 'required|array',
+            'MessageParameters.*.Number' => ['required', 'regex:/^\d{9,15}$/'],
+            'MessageParameters.*.Text' => 'required|string',
+        ]);
+
+        // The credentials are added here so they never reach the browser.
+        $payload = [
+            'SenderId' => config('app.sms_sender_id'),
+            'MessageParameters' => $message['MessageParameters'],
+            'ApiKey' => config('app.sms_api_key'),
+            'ClientId' => config('app.sms_client_id'),
+        ];
+
         $curl = curl_init();
 
         curl_setopt_array($curl, array(
@@ -408,7 +422,7 @@ class SlaughterController extends Controller
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
             CURLOPT_CUSTOMREQUEST => 'POST',
-            CURLOPT_POSTFIELDS => json_encode($request->all()),
+            CURLOPT_POSTFIELDS => json_encode($payload),
             CURLOPT_HTTPHEADER => array(
                 'Content-Type: application/json'
             ),
