@@ -3,6 +3,7 @@
 namespace App\Exports;
 
 use App\Http\Controllers\BcRecipeController;
+use Maatwebsite\Excel\Concerns\Export;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
@@ -16,7 +17,7 @@ use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Cell\DefaultValueBinder;
 
 /** The filtered copy of the recipes in BC: Recipes, Lines and About sheets, headed with BC's field names. */
-class BcRecipesExport implements WithMultipleSheets
+class BcRecipesExport implements Export, WithMultipleSheets
 {
     private $filters;
     private $refresh;
@@ -94,7 +95,7 @@ class BcRecipesSheet extends DefaultValueBinder implements FromArray, WithHeadin
         return $this->title;
     }
 
-    public function bindValue(Cell $cell, $value)
+    public function bindValue(Cell $cell, mixed $value): bool
     {
         if ($cell->getRow() > 1 && $value !== null && $value !== '' && !in_array($cell->getColumn(), $this->numeric, true)) {
             $cell->setValueExplicit((string) $value, DataType::TYPE_STRING);

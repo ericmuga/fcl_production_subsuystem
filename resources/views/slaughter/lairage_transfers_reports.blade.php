@@ -135,70 +135,11 @@
 
 @section('scripts')
 <script>
-    var today = new Date();
-    var dateFilter = document.getElementById('date-filter');
-    dateFilter.max = today.toISOString().substr(0, 10);
+    document.getElementById('date-filter').max = new Date().toISOString().substr(0, 10);
 
     $('.form-prevent-multiple-submits').on('submit', function () {
         $(".btn-prevent-multiple-submits").attr('disabled', true);
     });
-
-    const number_input = document.querySelector('#count');
-    const minus_button = document.querySelector('#count-reducer');
-    const plus_button = document.querySelector('#count-increaser');
-
-    function updateTransferId(event) {;
-        let button = event.target;
-        let transferId = button.getAttribute('data-transfer-id');
-        let editingCount = button.getAttribute('data-editing-count');
-        transferIdInput.value = transferId;
-        editingCountSpan.innerHTML = editingCount;
-    }
-
-    minus_button.addEventListener('click', () => {
-
-        if (number_input.value > 1) {
-            number_input.value = parseInt(number_input.value) - 1;
-        }
-       
-    });
-
-    plus_button.addEventListener('click', () => {
-        number_input.value = parseInt(number_input.value) + 1;
-    });
-
-    $('#editTransferModal').on('show.bs.modal', function (event) {
-        var button = $(event.relatedTarget); // Button that triggered the modal
-        var editingTransferId = button.data('transfer-id'); // Extract info from data-* attributes
-        var editingCount = this.getAttribute('data-editing-count')
-        var modal = $(this);
-        modal.find('#transfer_id').val(editingTransferId);
-        modal.find('#editing_count').text(editingCount);
-    });
-
-    document.querySelectorAll('button[data-target="#editTransferModal"]').forEach(button => {
-        button.addEventListener('click', function () {
-            var transferId = this.getAttribute('data-transfer-id');
-            var productCode = this.getAttribute('data-product-code');
-            var editingCount = this.getAttribute('data-editing-count');
-            document.getElementById('edit_transfer_id').value = transferId;
-            document.getElementById('editing_count').text = 'hello';
-        });
-    });
-
-    $('#editTransferModal').on('hidden.bs.modal', function () {
-        document.getElementById('edit_transfer_form').reset();
-        document.getElementById('editing_count').innerHTML = '';
-    });
-
-updateDate(event) {
-    console.log('updating date');
-    let url = window.location.href;
-    let params = new URLSearchParams(url.search);
-    params.append("date", event.target.value);
-    window.location = url + '?' + params.toString();
-}
-
 </script>
 
 @endsection

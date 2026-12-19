@@ -114,9 +114,9 @@ class CombinedWorkbook
     private function header(Worksheet $sheet, array $names, int $row = 1): void
     {
         foreach ($names as $i => $name) {
-            $sheet->setCellValueByColumnAndRow($i + 1, $row, $name);
+            $sheet->setCellValue([$i + 1, $row], $name);
         }
-        $style = $sheet->getStyleByColumnAndRow(1, $row, count($names), $row);
+        $style = $sheet->getStyle([1, $row, count($names), $row]);
         $style->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
         $style->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('1C5CAB');
     }
@@ -129,8 +129,8 @@ class CombinedWorkbook
             if ($v === null || $v === '') {
                 continue;
             }
-            isset($text[$i + 1]) ? $sheet->setCellValueExplicitByColumnAndRow($i + 1, $row, (string) $v, DataType::TYPE_STRING)
-                : $sheet->setCellValueByColumnAndRow($i + 1, $row, $v);
+            isset($text[$i + 1]) ? $sheet->setCellValueExplicit([$i + 1, $row], (string) $v, DataType::TYPE_STRING)
+                : $sheet->setCellValue([$i + 1, $row], $v);
         }
     }
 
@@ -145,12 +145,12 @@ class CombinedWorkbook
     private function finish(Worksheet $sheet, int $cols, int $last, int $head = 1): void
     {
         for ($c = 1; $c <= $cols; $c++) {
-            $title = (string) $sheet->getCellByColumnAndRow($c, $head)->getValue();
+            $title = (string) $sheet->getCell([$c, $head])->getValue();
             $wide = strpos($title, 'Description') !== false || strpos($title, 'Steps') !== false || strpos($title, 'Check') !== false;
             $sheet->getColumnDimensionByColumn($c)->setWidth($wide ? 42 : max(12, strlen($title) + 3));
         }
         $sheet->getColumnDimension('A')->setWidth(26);
         $sheet->freezePane('B' . ($head + 1));
-        $sheet->setAutoFilterByColumnAndRow(1, $head, $cols, max($head, $last));
+        $sheet->setAutoFilter([1, $head, $cols, max($head, $last)]);
     }
 }

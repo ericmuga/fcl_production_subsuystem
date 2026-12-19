@@ -37,8 +37,8 @@ class DemandForecastConverter
             }
             foreach ($days as $index => $day) {
                 $column = 4 + $index * 2;
-                if (trim((string) $sheet->getCellByColumnAndRow($column, 2)->getValue()) !== $day
-                    || trim((string) $sheet->getCellByColumnAndRow($column, 3)->getValue()) !== 'Vol Pcs') {
+                if (trim((string) $sheet->getCell([$column, 2])->getValue()) !== $day
+                    || trim((string) $sheet->getCell([$column, 3])->getValue()) !== 'Vol Pcs') {
                     throw new InvalidArgumentException("The Forecast By SKU {$day} Vol Pcs column is missing or misplaced.");
                 }
             }
@@ -60,7 +60,7 @@ class DemandForecastConverter
                 }
                 $quantities = [];
                 foreach ($days as $index => $day) {
-                    $cell = $sheet->getCellByColumnAndRow(4 + $index * 2, $row);
+                    $cell = $sheet->getCell([4 + $index * 2, $row]);
                     $quantity = $cell->getDataType() === DataType::TYPE_FORMULA ? $cell->getOldCalculatedValue() : $cell->getValue();
                     if ($cell->getDataType() === DataType::TYPE_FORMULA && $quantity === null) {
                         throw new InvalidArgumentException("Row {$row}, {$day}: formula has no saved value. Recalculate and save the workbook in Excel.");

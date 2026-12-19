@@ -27,7 +27,7 @@ class RecipeDraftExport extends DefaultValueBinder implements FromCollection, Wi
      */
     const NUMERIC_COLUMNS = ['A', 'G', 'L'];
 
-    public function bindValue(Cell $cell, $value)
+    public function bindValue(Cell $cell, mixed $value): bool
     {
         if ($value !== null && $value !== '' && !in_array($cell->getColumn(), self::NUMERIC_COLUMNS, true)) {
             $cell->setValueExplicit((string) $value, DataType::TYPE_STRING);

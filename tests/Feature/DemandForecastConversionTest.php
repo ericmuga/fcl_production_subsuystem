@@ -21,8 +21,8 @@ class DemandForecastConversionTest extends TestCase
         $sheet->setCellValue('A3', 'No.');
         $sheet->setCellValue('B3', 'Description');
         foreach (['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as $index => $day) {
-            $sheet->setCellValueByColumnAndRow(4 + 2 * $index, 2, $day);
-            $sheet->setCellValueByColumnAndRow(4 + 2 * $index, 3, 'Vol Pcs');
+            $sheet->setCellValue([4 + 2 * $index, 2], $day);
+            $sheet->setCellValue([4 + 2 * $index, 3], 'Vol Pcs');
         }
         $sheet->setCellValue('A4', 'J123');
         $sheet->setCellValue('B4', 'Product');

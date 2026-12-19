@@ -102,9 +102,6 @@ $to_split = \Session::get('data');
                         {{-- <td> {{ $data->created_at }}</td> --}}
                     </tr>
                     @endforeach
-                    @else
-                    <td> No date selected</td>
-
                     @endif
                 </tbody>
             </table>

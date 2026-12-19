@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use Maatwebsite\Excel\Concerns\Export;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithHeadings;
@@ -9,7 +10,7 @@ use Maatwebsite\Excel\Concerns\WithMultipleSheets;
 use Maatwebsite\Excel\Concerns\WithTitle;
 
 /** Demand per section: one sheet per item with plan and fulfilment, one with the products each quantity is for. */
-class DemandExport implements WithMultipleSheets
+class DemandExport implements Export, WithMultipleSheets
 {
     private $plan;
     private $done;
