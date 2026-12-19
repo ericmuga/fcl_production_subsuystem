@@ -636,6 +636,10 @@ class CombinedOrdersTest extends TestCase
 
     public function test_demand_screens_data_and_export()
     {
+        // The chopping screen reads both of these scales.
+        foreach (['Fresh', 'Continentals'] as $scale) {
+            DB::table('scale_configs')->updateOrInsert(['scale' => $scale], ['comport' => 'COM1', 'baudrate' => '9600', 'tareweight' => 0, 'section' => 'chopping', 'user_id' => $this->user->id]);
+        }
         $this->planOrder('ZZPLAN1', 'JZA', 1);
         $this->actingAs($this->user)->get(route('combined_demand'))->assertOk()->assertSee('dm_plan_chart');
         $this->get(route('chopping_weigh'))->assertOk()->assertSee('Planned chopping runs')->assertSee('Start Chopping')
