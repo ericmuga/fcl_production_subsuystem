@@ -16,33 +16,35 @@ trait SeedsEveryTable
     /** table => id of the seeded row */
     protected array $ids = [];
 
+    private static ?array $columns = null;
+
     protected function seedEveryTable(): void
     {
         $this->user = User::firstOrCreate(['username' => 'zz_tester'], ['email' => 'zz_tester@example.invalid']);
         $this->user->forceFill(['role' => 'admin'])->save();
 
-        $columns = DB::select(
+        self::$columns ??= DB::select(
             'SELECT t.name AS tbl, c.name AS col, ty.name AS type, c.max_length AS len, c.is_identity AS ident
              FROM sys.tables t JOIN sys.columns c ON c.object_id = t.object_id JOIN sys.types ty ON ty.user_type_id = c.user_type_id
              WHERE c.is_computed = 0 ORDER BY t.name, c.column_id'
         );
         $rows = [];
-        $identity = [];
-        foreach ($columns as $c) {
-            if ($c->ident) {
-                $identity[$c->tbl] = $c->col;
-                continue;
+        foreach (self::$columns as $c) {
+            if (!$c->ident) {
+                $rows[$c->tbl][$c->col] = $this->plausible($c);
             }
-            $rows[$c->tbl][$c->col] = $this->plausible($c);
         }
 
+        // One batch for all tables: a hundred separate inserts made every test half a second slower.
+        $sql = 'SET NOCOUNT ON; DECLARE @ids TABLE (tbl nvarchar(200), id bigint);';
         foreach (array_diff(array_keys($rows), ['migrations', 'users', 'scale_configs', 'combined_settings', 'failed_jobs', 'password_resets']) as $table) {
             $row = array_merge($rows[$table], self::FIXED[$table] ?? []);
-            if (isset($identity[$table])) {
-                $this->ids[$table] = DB::table($table)->insertGetId($row, $identity[$table]);
-            } else {
-                DB::table($table)->insert($row);
-            }
+            $names = implode(', ', array_map(fn ($column) => "[{$column}]", array_keys($row)));
+            $values = implode(', ', array_map(fn ($value) => is_int($value) ? $value : "N'" . str_replace("'", "''", $value) . "'", $row));
+            $sql .= "\nINSERT INTO [{$table}] ({$names}) VALUES ({$values}); INSERT INTO @ids VALUES (N'{$table}', SCOPE_IDENTITY());";
+        }
+        foreach (DB::select($sql . "\nSELECT tbl, id FROM @ids WHERE id IS NOT NULL;") as $saved) {
+            $this->ids[$saved->tbl] = (int) $saved->id;
         }
         $this->ids['users'] = $this->user->id;
 
