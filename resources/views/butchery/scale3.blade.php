@@ -311,7 +311,9 @@
 
                                         @if($createdAtDate === $todayDate)
                                             <td id="itemCodeModalShow" data-id="{{ $data->id }}"
-                                                data-weight="{{ number_format($data->actual_weight, 2) }}"
+                                                data-weight="{{ number_format($data->actual_weight, 2, '.', '') }}"
+                                                data-net="{{ number_format($data->net_weight, 2, '.', '') }}"
+                                                data-crates="{{ (int) $data->no_of_crates + 1 }}"
                                                 data-no_of_pieces="{{ $data->no_of_pieces }}"
                                                 data-code="{{ $data->item_code }}"
                                                 data-type_id="{{ $data->type_id }}"
@@ -385,13 +387,9 @@
                     </div>
                     <div class="row form-group">
                         <div class="col-md-6">
-                            <label for="exampleInputPassword1">No. of Crates</label>
-                            <select class="form-control" name="edit_crates" id="edit_crates" required>
-                                <option>1</option>
-                                <option>2</option>
-                                <option>3</option>
-                                <option selected>4</option>
-                            </select>
+                            <label for="edit_crates">Total Crates</label>
+                            <input type="number" class="form-control" name="edit_crates" id="edit_crates" min="1"
+                                step="1" value="4" onClick="this.select();" required>
                         </div>
                         <div class="col-md-6">
                             <label for="exampleInputPassword1">Product Type</label>
@@ -409,9 +407,23 @@
                             </select>
                         </div>
                     </div>
+                    <div class="row form-group">
+                        <div class="col-md-6">
+                            <label for="edit_crate_weight">Crate Weight</label>
+                            <select class="form-control" name="edit_crate_weight" id="edit_crate_weight" required>
+                                <option value="1.8">1.8</option>
+                                <option value="1.5">1.5</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit_black_crates">Black Crates</label>
+                            <input type="number" class="form-control" name="edit_black_crates" id="edit_black_crates"
+                                min="0" step="1" value="1" onClick="this.select();" required>
+                        </div>
+                    </div>
                     <div class="form-group row">
                         <div class="col-md-6">
-                            <label for="email">Scale Weight(actual_weight)</label>
+                            <label for="edit_weight">Scale reading(gross weight)</label>
                             <input type="number" onClick="this.select();" class="form-control" name="edit_weight"
                                 id="edit_weight" placeholder="" step="0.01" autocomplete="off" required autofocus>
                         </div>
@@ -419,6 +431,16 @@
                             <label>No. of Pieces</label>
                             <input type="number" onClick="this.select();" onfocus="this.value=''" class="form-control"
                                 id="edit_no_pieces" value="" name="edit_no_pieces" placeholder="">
+                        </div>
+                    </div>
+                    <div class="form-group row">
+                        <div class="col-md-6">
+                            <label for="edit_tareweight">Crates Tare-Weight</label>
+                            <input type="number" class="form-control" id="edit_tareweight" value="" readonly>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit_net">Net Weight</label>
+                            <input type="number" class="form-control" id="edit_net" value="" readonly>
                         </div>
                     </div>
                     <div class="form-group row">
@@ -524,6 +546,34 @@
         updateTotalTare();
     };
 
+    // tare and net in the edit window, worked out as when weighing
+    function editNet() {
+        var crates = parseInt($('#edit_crates').val()) || 0;
+        var crate_weight = parseFloat($('#edit_crate_weight').val()) || 0;
+        var black = Math.min(parseInt($('#edit_black_crates').val()) || 0, crates);
+        $('#edit_black_crates').attr('max', crates);
+        var tare = crates * crate_weight + black * (2 - crate_weight);
+        var net = (parseFloat($('#edit_weight').val()) || 0) - tare;
+        $('#edit_tareweight').val(tare.toFixed(2));
+        $('#edit_net').val(net.toFixed(2));
+        return net;
+    }
+
+    // the record keeps gross and net only: find the crate weight and black crates that give its tare
+    function fillEditCrates(crates, tare) {
+        var found = null;
+        ['1.8', '1.5'].forEach(function (cw) {
+            for (var black = 0; black <= crates && !found; black++) {
+                if (Math.abs(crates * cw + black * (2 - cw) - tare) < 0.01) found = [cw, black];
+            }
+        });
+        found = found || ['1.8', 1];
+        $('#edit_crates').val(crates);
+        $('#edit_crate_weight').val(found[0]);
+        $('#edit_black_crates').val(found[1]);
+        editNet();
+    }
+
     function updateTotalTare() {
         crate_weight = document.getElementById('crate_weight').value;
         no_of_crates = document.getElementById('no_of_crates').value;
@@ -563,6 +613,8 @@
             var code = $(this).data('code');
             var item = $(this).data('item');
             var weight = $(this).data('weight');
+            var net = $(this).data('net');
+            var crates = $(this).data('crates');
             var no_of_pieces = $(this).data('no_of_pieces');
             var narration = $(this).data('narration');
             var id = $(this).data('id');
@@ -572,6 +624,7 @@
             $('#edit_product').val(code);
             $('#item_name').val(item);
             $('#edit_weight').val(weight);
+            fillEditCrates(crates, weight - net);
             $('#edit_no_pieces').val(no_of_pieces)
             $('#edit_narration').val(narration)
             $('#item_id').val(id);
@@ -590,35 +643,20 @@
             $('#loading_val_edit').val(0)
             var code = $('#edit_product').val();
 
-            var crates_no = $('#edit_crates').val();
-            var net_weight = $('#edit_weight').val();
-
-            var net = net_weight - (1.8 * crates_no);
-
-            getNumberOfPiecesEdit(code.trim(), net);
+            getNumberOfPiecesEdit(code.trim(), editNet());
             loadEditProductionProcesses(code);
         });
 
-        $('#edit_weight').keyup(function () {
-            var code = $('#edit_product').val();
-
-            var crates_no = $('#edit_crates').val();
-            var net_weight = $('#edit_weight').val();
-
-            var net = net_weight - (1.8 * crates_no);
-
-            getNumberOfPiecesEdit(code.trim(), net);
+        $('#edit_weight, #edit_crates, #edit_crate_weight, #edit_black_crates').on('input change', function () {
+            getNumberOfPiecesEdit($('#edit_product').val().trim(), editNet());
         });
 
-        $('#edit_crates').change(function () {
-            var code = $('#edit_product').val();
-
-            var crates_no = $('#edit_crates').val();
-            var net_weight = $('#edit_weight').val();
-
-            var net = net_weight - (1.8 * crates_no);
-
-            getNumberOfPiecesEdit(code.trim(), net);
+        $('#itemCodeModal form').on('submit', function (e) {
+            if (editNet() <= 0) {
+                e.preventDefault();
+                alert('Net weight must be more than zero: check the scale reading and the crates.');
+                $('.btn-prevent-multiple-submits').attr('disabled', false);
+            }
         });
 
         $("body").on("click", "#btn_product_type", function (a) {

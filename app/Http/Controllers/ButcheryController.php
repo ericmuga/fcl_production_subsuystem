@@ -338,7 +338,7 @@ class ButcheryController extends Controller
                 }
 
                 $id = DB::table('sales')->insertGetId([
-                    'item_code' => $item_code,
+                    'item_code' => $data['item_code'], // sow parts are sold under the sow code
                     'no_of_pieces' => $request->no_of_items,
                     'actual_weight' => $request->reading2,
                     'net_weight' => $request->net2,
@@ -726,19 +726,36 @@ class ButcheryController extends Controller
         try {
             // update
             DB::transaction(function () use ($request, $helpers) {
-                // the edit windows do not send a crate weight; they calculate with 1.8
-                $crate_weight = $request->crate_weight ?? 1.8;
+                $crates = (int) $request->edit_crates;
 
                 $data = [
                     'item_code' => $request->edit_product,
                     'process_code' => $request->edit_production_process,
                     'product_type' => $request->edit_product_type2,
                     'actual_weight' => $request->edit_weight,
-                    'net_weight' => $request->edit_weight - ($crate_weight * $request->edit_crates),
                     'no_of_pieces' => $request->edit_no_pieces,
                     'edited' => 1,
                     'updated_at' => Carbon::now(),
                 ];
+
+                if ($request->filled('edit_crate_weight')) {
+                    // scale 3: same tare as when weighing; a black crate weighs 2 kg
+                    $crate_weight = (float) $request->edit_crate_weight;
+                    if ($crates < 1 || $crate_weight <= 0 || $crate_weight > 2) {
+                        throw new \RuntimeException('Check the number of crates and the crate weight.');
+                    }
+                    $black = min(max((int) $request->edit_black_crates, 0), $crates);
+                    $tare = $crates * $crate_weight + $black * (2 - $crate_weight);
+                    $data['no_of_crates'] = $crates - 1; // stored the same way as when weighing
+                } else {
+                    // the other pages using this edit calculate with 1.8 kg crates
+                    $tare = 1.8 * $crates;
+                }
+
+                $data['net_weight'] = round($request->edit_weight - $tare, 2);
+                if ($data['net_weight'] <= 0) {
+                    throw new \RuntimeException('Net weight must be more than zero: check the scale reading and the crates.');
+                }
 
                 // only scale 3 has a narration box
                 if ($request->has('edit_narration')) {

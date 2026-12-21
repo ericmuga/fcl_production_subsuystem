@@ -225,7 +225,7 @@
                             </select>
                         </div>
                         <div class="col-md-6">
-                            <label for="email" class="col-form-label">Scale Weight(actual_weight)</label>
+                            <label for="email" class="col-form-label">Scale reading(gross weight)</label>
                             <input type="number" onClick="this.select();" class="form-control" name="edit_weight"
                                 id="edit_weight" placeholder="" step="0.01" autocomplete="off" required autofocus>
                         </div>
