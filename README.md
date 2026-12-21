@@ -7,6 +7,43 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## Runtime and Laravel upgrade
+
+This application runs on Laravel 13 with PHP 8.4 or newer (tested on PHP 8.6.1 NTS with the Microsoft SQL Server driver), Tinker 3 and PHPUnit 13. Run Composer and Artisan with the same PHP:
+
+```powershell
+& 'C:\php-8.6.1-nts-Win32-vs18-x64\php.exe' 'C:\ProgramData\ComposerSetup\bin\composer.phar' install
+& 'C:\php-8.6.1-nts-Win32-vs18-x64\php.exe' artisan serve
+```
+
+Deploying the upgrade:
+
+1. Back up the database and try the migrations on a restored copy first.
+2. Run `php artisan migrate`. The `add_indexes_for_daily_pages` migration indexes large tables, so run it when nobody is weighing.
+3. Run `php artisan optimize:clear`, then `php artisan config:cache` and `php artisan route:cache`, and restart long-running workers.
+
+### Public address behind a proxy
+
+Links and forms are built from `APP_URL`, so set it to the address users open (for example `https://wms.example.com`); `ASSET_URL` may point assets elsewhere. List the reverse proxies whose `X-Forwarded-*` headers are trusted, comma separated, in `TRUSTED_PROXIES`. A request from this computer to `http://localhost:8443` keeps local HTTP links (`App\Http\Middleware\LocalHttpOrigin`).
+
+### Tests
+
+`phpunit.xml` runs every test against a separate SQL Server database, `calibra-test`, with outside services (Business Central, login, SMS, scales) blocked or replaced by stand-ins. Create that database once, migrate it, then run:
+
+```powershell
+php -d extension=pdo_sqlite vendor/bin/phpunit
+```
+
+The production-plan integration tests use `phpunit.integration.xml`, which reads the database connection from `.env` (or `.env.testing`, when present). Run it only against a migrated SQL Server test database; the tests work inside rollback transactions:
+
+```powershell
+php vendor/bin/phpunit -c phpunit.integration.xml
+```
+
+## WMS data refresh
+
+Local SQL Server data refresh tooling is excluded from Git because it contains deployment-specific details. When installed, use its local README for configuration and progress commands. The source remains read-only.
+
 ## Demand forecast conversion
 
 On Planned Orders, upload an `.xlsx` workbook containing the `Forecast By SKU` sheet and select the forecast week's Monday. The download has the ERP demand forecast headers and one row per listed SKU and day with a positive `Vol Pcs` value (Monday–Sunday). Quantities use `PC`; variant and base quantity are blank. Set the forecast name, location and component flag before downloading; no data is sent to BC. Recalculate and save formulas in Excel before uploading.

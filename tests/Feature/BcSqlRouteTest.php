@@ -82,7 +82,7 @@ class BcSqlRouteTest extends TestCase
         $this->order('P20_T_3', '');   // no plan: not pushed while push_unplanned is off
         DB::table('generated_production_orders')->where('production_order_no', 'P20_T_3')->update(['plan_order_no' => null]);
 
-        $stats = (new ExecutionPublisher())->run();
+        $stats = (new ExecutionPublisher())->run(500, false, ['P20_T_1', 'P20_T_2', 'P20_T_3']);
         $this->assertSame(2, $stats['candidates']);
         $this->assertSame(1, $stats['staged']);
         $this->assertSame(1, $stats['rejected']);
@@ -99,7 +99,7 @@ class BcSqlRouteTest extends TestCase
 
         // Replay after an outage: same transaction id is not staged twice
         DB::table('generated_production_orders')->where('production_order_no', 'P20_T_1')->update(['bc_staged_at' => null]);
-        $again = (new ExecutionPublisher())->run();
+        $again = (new ExecutionPublisher())->run(500, false, ['P20_T_1', 'P20_T_2', 'P20_T_3']);
         $this->assertSame(1, $again['duplicate']);
         $this->assertSame(1, (int) DB::selectOne("SELECT COUNT(*) AS n FROM {$this->h()} WHERE [WMS Transaction ID] = 'GPO:P20_T_1'")->n);
 

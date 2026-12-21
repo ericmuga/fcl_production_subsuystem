@@ -66,8 +66,8 @@ class PlannedOrdersDashboardTest extends TestCase
     {
         DB::table('bc_plan_orders')->where('plan_no', 'TPO-2')->update(['plan_date' => today()->startOfWeek()->subDays(3)->toDateString()]);
         $u = $this->actingAs($this->user);
-        $u->get('/planned-orders')->assertSee('value="' . today()->startOfWeek()->toDateString() . '"', false)->assertDontSee('TPO-2');
-        $u->get('/planned-orders?pp_from=&pp_to=')->assertSee('TPO-2');
+        $u->get('/planned-orders?pp_order=TPO-2')->assertSee('value="' . today()->startOfWeek()->toDateString() . '"', false)->assertDontSee('>TPO-2<', false);
+        $u->get('/planned-orders?pp_order=TPO-2&pp_from=&pp_to=')->assertSee('>TPO-2<', false);
     }
 
     public function test_order_details_for_the_modal()
