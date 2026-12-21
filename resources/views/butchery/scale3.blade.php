@@ -648,7 +648,7 @@
         });
 
         $('#edit_weight, #edit_crates, #edit_crate_weight, #edit_black_crates').on('input change', function () {
-            getNumberOfPiecesEdit($('#edit_product').val().trim(), editNet());
+            getNumberOfPiecesEdit(($('#edit_product').val() || '').trim(), editNet());
         });
 
         $('#itemCodeModal form').on('submit', function (e) {
