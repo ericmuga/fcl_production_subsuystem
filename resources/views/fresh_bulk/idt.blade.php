@@ -34,6 +34,7 @@
                             <option value="4400">Kitchen</option>
                             <option value="4450">QA</option>
                             <option value="4300">Incineration</option>
+                            <option value="2515">Marination</option>
                         </select>
                     </div>
                     <div class="col-md-6">
