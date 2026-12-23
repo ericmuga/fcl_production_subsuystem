@@ -27,6 +27,7 @@
                         <label for="exampleInputPassword1">Transfer To</label>
                         <select class="form-control select2" name="transfer_to" id="transfer_to" required>
                             <option disabled selected> -- select a transfer location -- </option>
+                            <option value="2515">Marination</option>
                             <option value="2055">Sausage</option>
                             <option value="2500">Curing</option>
                             <option value="3535">Despatch</option>
@@ -34,7 +35,6 @@
                             <option value="4400">Kitchen</option>
                             <option value="4450">QA</option>
                             <option value="4300">Incineration</option>
-                            <option value="2515">Marination</option>
                         </select>
                     </div>
                     <div class="col-md-6">
@@ -652,18 +652,18 @@
         $('#transfer_to').select2('destroy').select2();
         $('#carriage_type').select2('destroy').select2();
 
-        const SAUSAGE_OPTION_INDEX = 1;
-        const CURING_OPTION_INDEX = 2;
-        const DESPATCH_OPTION_INDEX = 3;
-
         const isStartsWithG = startsWithCharacter(product_code, 'G');
         const specificGList = @json($specificGList);
         const isSpecificG = specificGList.includes(product_code);
 
+        // Look options up by location code, so reordering the list does not move the rules
+        const option = (code) => transferToSelect.querySelector(`option[value="${code}"]`);
+
         // Disable or enable options based on conditions
-        transferToSelect.options[SAUSAGE_OPTION_INDEX].disabled = !(isStartsWithG && isSpecificG);
-        transferToSelect.options[CURING_OPTION_INDEX].disabled = false; // Adjust logic as necessary
-        transferToSelect.options[DESPATCH_OPTION_INDEX].disabled = false; // Adjust logic as necessary
+        option('2515').disabled = !isStartsWithG; // Marination: G products only
+        option('2055').disabled = !(isStartsWithG && isSpecificG); // Sausage
+        option('2500').disabled = false; // Curing
+        option('3535').disabled = false; // Despatch
     };
 
     const fetchTransferToLocations = (prod_code) => {
