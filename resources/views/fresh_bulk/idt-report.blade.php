@@ -110,6 +110,7 @@
                             id="transfer_from" required>
                             <option disabled selected value> -- select an option -- </option>
                             <option value="1570">Butchery</option>
+                            <option value="2515">Marination</option>
                             <option value="2055">Sausage</option>
                             <option value="2595">Bacon & Ham</option>
                             <option value="2500">Bacon & Ham Bulk</option>
